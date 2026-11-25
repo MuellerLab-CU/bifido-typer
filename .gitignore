@@ -1,0 +1,32 @@
+# local-only: the pilot implementation, kept as the behaviour baseline
+legacy/
+docs/
+
+# local-only: agent working documents
+CLAUDE.md
+.claude/
+
+# run outputs
+results/
+.snakemake/
+db/
+
+# data
+*.bam
+*.bam.bai
+*.parquet
+*.h5
+*.duckdb
+*.tar.zst
+*.tar.gz
+
+# the fixture is small and must be committed
+!tests/fixtures/**
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/

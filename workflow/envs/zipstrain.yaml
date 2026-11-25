@@ -1,0 +1,42 @@
+# Environment for `rule profile`, `rule compare` and `rule report`.
+# Used via `snakemake --use-conda`. The aligner lives in map.yaml.
+#
+# PINNED TO 1.3.0 — the version the database was built with and the pilot ran
+# on. This is not conservatism: zipstrain 2.x rejects mixed 1.x/V2 inputs, so
+# a 2.x typer cannot read this database at all. See
+# .claude/open-questions.md ("Upgrading to zipstrain 2.x") before changing it.
+#
+# bioconda carries 1.3.0 as pyhdfd78af_0 — a noarch: python build, so one
+# package serves linux-64, osx-64 and osx-arm64 alike.
+#
+# NO ALIGNER HERE. --use-conda builds a rule's environment before running
+# it, so a merged environment containing bowtie2 would fail for these rules
+# on any platform lacking a bowtie2 build — osx-arm64 in particular. Nothing
+# below the mapping step needs one.
+#
+# Everything here is noarch or has osx-arm64 builds, so this environment
+# resolves on macOS and Linux alike. That is what makes a local dev loop
+# possible with a BAM-based fixture.
+#
+# zipstrain, bowtie2 and samtools versions all go in every run's provenance
+# block, whichever environment produced them.
+name: zipstrain
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python=3.12          # zipstrain 1.3.0 and 2.x both require >=3.12
+  - zipstrain=1.3.0
+
+  - samtools=1.24        # reading BAMs; no aligner needed below mapping
+
+  # zipstrain's `matrix` optional extra. Conda packages carry no extras, so
+  # these must be listed explicitly: the matrix route
+  # (append-matrix-db -> matrix-compare -> matrix-compare-export) is what
+  # this pipeline uses, and `conda install zipstrain` alone does not pull
+  # them in.
+  #
+  # CPU-only on purpose. The pilot does not use the GPU backend, and the
+  # default pip torch is a ~2.5 GB CUDA build.
+  - pytorch-cpu          # zipstrain[matrix] -> torch
+  - h5py                 # zipstrain[matrix] -> matrix_db.h5

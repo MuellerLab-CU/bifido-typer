@@ -1,0 +1,33 @@
+# Development environment for bifido-typer.
+#
+#   conda env create -f environment.yml
+#   conda activate bifido-typer-dev
+#   pip install -e .
+#
+# This env is enough for step 0 (`db` and `init`) and for the test suite's
+# pure-python parts. It deliberately does NOT include zipstrain, bowtie2 or
+# samtools: those belong to the workflow's own environment
+# (workflow/envs/zipstrain.yaml) and are not needed to develop the CLI.
+name: bifido-typer-dev
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python=3.12          # zipstrain requires >=3.12; keep these aligned
+  - pip
+
+  # workflow
+  - snakemake>=8
+
+  # the CLI's own dependencies — mirror these in pyproject.toml, which is
+  # what `pip install bifido-typer` actually reads
+  - click                # zipstrain uses click too; one idiom, not two
+  - pandas
+  - pyarrow
+  - duckdb               # already a zipstrain dependency, so free to use
+  - pyyaml
+
+  # development
+  - pytest
+  - pytest-cov
+  - ruff
