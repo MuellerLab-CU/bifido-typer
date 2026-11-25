@@ -18,7 +18,11 @@ class UnknownDatabaseError(BifidoTyperError):
 
 
 class DatabaseError(BifidoTyperError):
-    """The path given is not a database."""
+    """The path given is not a database, or not one that can be used."""
+
+
+class DownloadError(BifidoTyperError):
+    """A database could not be downloaded or installed."""
 
 
 class TableError(BifidoTyperError):

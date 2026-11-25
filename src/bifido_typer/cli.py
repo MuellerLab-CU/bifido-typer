@@ -1,5 +1,6 @@
 """Command line interface: parse arguments, call the library, print the result."""
 
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from importlib.metadata import PackageNotFoundError, version
@@ -8,7 +9,9 @@ from pathlib import Path
 import click
 
 from bifido_typer import ZIPSTRAIN_PIN, __version__
+from bifido_typer.database.fetch import install
 from bifido_typer.database.info import describe
+from bifido_typer.database.registry import load_registry, resolve
 from bifido_typer.database.verify import CHECKS, verify
 from bifido_typer.errors import BifidoTyperError
 
@@ -67,7 +70,46 @@ _db_option = click.option(
 
 @main.group()
 def db() -> None:
-    """Inspect a reference database."""
+    """Get and inspect reference databases."""
+
+
+def _say(message: str) -> None:
+    # To stderr, so that stdout holds the path alone: DB=$(bifido-typer db get ...)
+    click.echo(message, err=True)
+
+
+def _show_progress(received: int, total: int | None) -> None:
+    if not sys.stderr.isatty():
+        return
+    share = f" ({received / total:.0%})" if total else ""
+    end = "\n" if received == total else ""
+    click.echo(f"\r{received / 1e6:,.0f} MB{share}   {end}", nl=False, err=True)
+
+
+@db.command("get")
+@click.argument("name")
+@click.option("--version", "wanted", help="Which version; the newest if not given.")
+@click.option(
+    "--dest",
+    default="db",
+    show_default=True,
+    type=click.Path(path_type=Path),
+    help="The folder to put the database folder in.",
+)
+@click.option(
+    "--force",
+    is_flag=True,
+    help="Replace an installed copy, once the new one has been verified. Do not use "
+    "it while a run is using that database.",
+)
+def db_get(name: str, wanted: str | None, dest: Path, force: bool) -> None:
+    """Download the database called NAME and verify it."""
+    with _reported():
+        entry = resolve(load_registry(), name, wanted)
+        folder = install(
+            entry, dest, force=force, progress=_show_progress, say=_say
+        )
+    click.echo(folder)
 
 
 @db.command("verify")
