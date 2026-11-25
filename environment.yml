@@ -21,10 +21,11 @@ dependencies:
 
   # the CLI's own dependencies — mirror these in pyproject.toml, which is
   # what `pip install bifido-typer` actually reads
-  - click                # zipstrain uses click too; one idiom, not two
+  - click>=8.2           # zipstrain uses click too; one idiom, not two
+  - zstandard>=0.22      # db get: python 3.12 cannot read .tar.zst
   - pandas
   - pyarrow
-  - duckdb               # already a zipstrain dependency, so free to use
+  - duckdb>=1.1.3,<2     # >=1.1.3 reads the stores; <2 is what zipstrain 1.3.0 allows
   - pyyaml
 
   # development
