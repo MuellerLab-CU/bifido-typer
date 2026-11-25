@@ -1,0 +1,90 @@
+"""A tiny database, built fresh in a temporary folder for each test.
+
+Two groups with a store, A and B, and a storeless one, C. Only names, presence and
+the manifest matter to bifido-typer, so the stores are placeholders.
+"""
+
+import pytest
+
+GROUPS = {
+    # group: (has_store, number of members)
+    "A": (True, 3),
+    "B": (True, 2),
+    "C": (False, 1),
+}
+FASTA = "ref.fna"
+
+
+def samples(gid):
+    return [f"{gid}{i}__s1__d100" for i in range(GROUPS[gid][1])]
+
+
+def tsv(*rows):
+    return "".join("\t".join(str(cell) for cell in row) + "\n" for row in rows)
+
+
+@pytest.fixture
+def database(tmp_path):
+    root = tmp_path / "bifido-db-test"
+    for folder in ("reference", "assets", "tables", "stores", "profiles"):
+        (root / folder).mkdir(parents=True)
+
+    names = [FASTA, f"{FASTA}.fai", "ref.stb"]
+    names += [f"{FASTA}.{n}.bt2" for n in ("1", "2", "3", "4", "rev.1", "rev.2")]
+    for name in names:
+        (root / "reference" / name).write_text("placeholder\n")
+    for name in (
+        "genomes_bed_file.bed",
+        "genome_lengths.parquet",
+        "null_model.parquet",
+        "profiling_contract.json",
+    ):
+        (root / "assets" / name).write_text("placeholder\n")
+    for name in ("typing_genome_meta.tsv", "double_mapping_report.tsv"):
+        (root / "tables" / name).write_text("placeholder\n")
+
+    for gid, (has_store, _) in GROUPS.items():
+        if has_store:
+            (root / "stores" / gid).mkdir()
+            for name in (
+                "matrix_db.h5",
+                "matrix_compare.duckdb",
+                "reference_cleaned.stb",
+                "within_group.parquet",
+            ):
+                (root / "stores" / gid / name).write_text("placeholder\n")
+
+    (root / "tables" / "species_groups.tsv").write_text(
+        tsv(
+            (
+                "group_id",
+                "reference",
+                "ref_species",
+                "n_members",
+                "has_store",
+                "member_samples",
+            ),
+            *[
+                (gid, f"ref{gid}", f"Species {gid}", n, store, ";".join(samples(gid)))
+                for gid, (store, n) in GROUPS.items()
+            ],
+        )
+    )
+    (root / "profiles" / "C0.parquet").write_text("placeholder\n")
+    (root / "profiles.csv").write_text(
+        f"profile_name,profile_location\n{samples('C')[0]},profiles/C0.parquet\n"
+    )
+    (root / "manifest.tsv").write_text(
+        tsv(
+            ("key", "value"),
+            ("zipstrain_version", "1.3.0"),
+            ("reference_fasta", f"reference/{FASTA}"),
+            ("n_genomes", 6),
+            ("n_groups", 3),
+            ("store_min_cov", "5"),
+            ("store_ani_method", "popani"),
+            ("store_calculate", "all"),
+            ("store_compare_kernel", "anchor"),
+        )
+    )
+    return root

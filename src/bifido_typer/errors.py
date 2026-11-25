@@ -15,3 +15,15 @@ class RegistryError(BifidoTyperError):
 
 class UnknownDatabaseError(BifidoTyperError):
     """The requested database name or version is not in the registry."""
+
+
+class DatabaseError(BifidoTyperError):
+    """The path given is not a database."""
+
+
+class TableError(BifidoTyperError):
+    """A tab-separated file is missing or malformed."""
+
+
+class ManifestError(BifidoTyperError):
+    """manifest.tsv is malformed or lacks something required."""
