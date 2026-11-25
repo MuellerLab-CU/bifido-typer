@@ -1,0 +1,25 @@
+# Lint and test every push on Linux; development happens on macOS.
+name: CI
+
+on:
+  push:
+    paths-ignore: ["**.md"]    # no test depends on the documentation
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # Not `-e`: an ordinary install builds the wheel, so the tests run against
+      # what a user gets. An editable install would find files in src/ that the
+      # wheel does not contain.
+      - run: pip install ".[dev]"
+      - run: ruff check .
+      - run: pytest
