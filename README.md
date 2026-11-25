@@ -40,8 +40,8 @@ $ bifido-typer init my-study --fastq-dir /data/fastq --read-type paired \
       --db db/bifido-db-v1.0.1
 ```
 
-`init` generates exactly three files in the project folder, here `my-study/`:
-the sample sheet, the run configuration, and one profile:
+`init` generates exactly four files in the project folder, here `my-study/`:
+the sample sheet, the run configuration, and two profiles:
 
 ```
 my-study/
@@ -49,8 +49,10 @@ my-study/
 │   ├── samples.tsv        # one row per sample
 │   └── config.yaml        # what to compute
 └── profiles/
-    └── local/             # or slurm/, if Slurm is available
-        └── config.yaml    # where and how to run it
+    ├── local/
+    │   └── config.yaml    # how to run it on this computer
+    └── slurm/
+        └── config.yaml    # how to run it on a Slurm cluster
 ```
 
 Everything else, including `results/`, is created later by `run`. Already have
@@ -62,18 +64,27 @@ a sample sheet? See [Bring your own sample sheet](#bring-your-own-sample-sheet).
 |---|---|
 | `config/samples.tsv` | every sample is there and correctly paired; read any commented-out lines |
 | `config/config.yaml` | database, thresholds and other settings: *what* is computed |
-| `profiles/local/config.yaml` or `profiles/slurm/config.yaml` | cores, or partition, memory and walltime: *where* it runs |
+| `profiles/local/config.yaml` | cores and memory, if you run on this computer |
+| `profiles/slurm/config.yaml` | partition, memory and walltime, if you run on a cluster |
 
-Both configuration files come with defaults and a comment on every setting.
-On a machine with Slurm, `init` writes the `slurm` profile; otherwise it writes
-`local`. The Slurm partition is left blank, because only you know your cluster.
+The configuration file and both profiles come with defaults and a comment on
+every setting. You only need to review the profile you will use. The Slurm
+partition is left blank, because only you know your cluster.
 
 **4. Run.** Anything after `--` is passed to Snakemake.
 
 ```console
-$ bifido-typer run my-study -- -n      # dry run: show what would happen
-$ bifido-typer run my-study            # run, using the profile init wrote
+$ bifido-typer run my-study -- -n             # dry run: show what would happen
+$ bifido-typer run my-study                   # run on this computer
+$ bifido-typer run my-study --profile slurm   # run on a Slurm cluster
 ```
+
+Without `--profile`, `run` uses `local`. If it finds Slurm's `sbatch` command it
+stops and asks you to choose instead, so that nothing heavy starts on a login
+node by accident.
+
+A failed job is retried twice. With `local` the retries use the same resources;
+with `slurm` each retry asks for more. Both are settings in the profile.
 
 **5. Read the results.** With the default thresholds:
 
