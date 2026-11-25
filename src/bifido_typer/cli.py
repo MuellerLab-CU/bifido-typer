@@ -1,10 +1,16 @@
 """Command line interface: parse arguments, call the library, print the result."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 
 import click
 
 from bifido_typer import ZIPSTRAIN_PIN, __version__
+from bifido_typer.database.info import describe
+from bifido_typer.database.verify import CHECKS, verify
+from bifido_typer.errors import BifidoTyperError
 
 
 def _installed_zipstrain() -> str:
@@ -39,3 +45,79 @@ def _print_version(ctx: click.Context, _param: click.Parameter, value: bool) -> 
 )
 def main() -> None:
     """Identify commercial Bifidobacterium probiotic strains in metagenomes."""
+
+
+@contextmanager
+def _reported() -> Iterator[None]:
+    """Our own errors become one line and exit code 1; others keep a traceback."""
+    try:
+        yield
+    except BifidoTyperError as exc:
+        raise click.ClickException(str(exc)) from None
+
+
+_db_option = click.option(
+    "--db",
+    "root",
+    required=True,
+    type=click.Path(path_type=Path),
+    help="The database folder: the one that holds manifest.tsv.",
+)
+
+
+@main.group()
+def db() -> None:
+    """Inspect a reference database."""
+
+
+@db.command("verify")
+@_db_option
+@click.pass_context
+def db_verify(ctx: click.Context, root: Path) -> None:
+    """Check that a database can be used and has all its files. Exits 1 if not."""
+    with _reported():
+        problems = verify(root)
+    for check in CHECKS:
+        found = [problem for problem in problems if problem.check == check]
+        if not found:
+            click.echo(f"ok    {check}")
+        for problem in found:
+            click.echo(f"FAIL  {check}: {problem.message}")
+    # "ok" must not be read as more than was looked at.
+    click.echo("note  file contents are not checked here")
+    if problems:
+        ctx.exit(1)
+
+
+@db.command("info")
+@_db_option
+def db_info(root: Path) -> None:
+    """Show what a database contains. Does not check it: see `db verify`."""
+    with _reported():
+        info = describe(root)
+    stored = len(info.stores)
+    settings = info.contract
+    total = sum(store.bytes for store in info.stores)
+    for label, value in (
+        ("database", info.root),
+        ("version", info.version or "not recorded"),
+        ("built with", f"zipstrain {info.manifest.get('zipstrain_version', '?')}"),
+        ("genomes", info.manifest.get("n_genomes", "?")),
+        (
+            "groups",
+            f"{len(info.groups)} ({stored} with a store, "
+            f"{len(info.groups) - stored} without)",
+        ),
+        ("min_cov", settings.min_cov),
+        ("ani_method", settings.ani_method),
+        ("calculate", settings.calculate),
+        ("kernel", settings.compare_kernel),
+        ("store size", f"{total / 1e6:,.0f} MB in total"),
+    ):
+        click.echo(f"{label:<12} {value}")
+    click.echo()
+    for store in info.stores:
+        click.echo(
+            f"{store.bytes / 1e6:>8,.0f} MB  {store.group.n_members:>4} members  "
+            f"{store.group.group_id}  {store.group.species}"
+        )
