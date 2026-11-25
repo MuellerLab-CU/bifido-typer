@@ -1,0 +1,43 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "bifido-typer"
+version = "0.1.0"    # CITATION.cff must agree; tests/unit/test_packaging.py checks
+description = "Identify commercial Bifidobacterium probiotic strains in shotgun metagenomes"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Shaoming Xiao" }]
+requires-python = ">=3.12"    # zipstrain 1.3.0 needs it; keep these aligned
+
+# Only what the code imports today. pandas, pyarrow and duckdb are added with
+# the stage that first imports them.
+dependencies = ["click>=8.1"]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[project.scripts]
+bifido-typer = "bifido_typer.cli:main"
+
+[project.urls]
+Repository = "https://github.com/MuellerLab-CU/bifido-typer"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bifido_typer"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers --strict-config"
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+# legacy/ is the behaviour baseline and is never edited. It is gitignored, so
+# ruff already skips it; stated here so that a changed .gitignore cannot undo it.
+extend-exclude = ["legacy"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
