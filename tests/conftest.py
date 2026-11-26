@@ -88,3 +88,33 @@ def database(tmp_path):
         )
     )
     return root
+
+
+# ------------------------------------------------------------------- FASTQ files
+
+MODERN = "FF:F,FFF#F"  # phred+33, as Illumina writes it today
+OLD = "hhhfhhdhhB"  # the same scores in phred+64, from before about 2011
+
+
+def fastq(path, n=5, ids=None, quality=MODERN, mate=1, start=0):
+    """A small FASTQ file, gzipped if its name ends in .gz. Returns its path."""
+    import gzip
+
+    if ids is None:
+        ids = [f"A00123:8:HXX:1:1101:{i}:9" for i in range(start, start + n)]
+    names = ids
+    text = "".join(
+        f"@{name} {mate}:N:0:ACGT\nACGTACGTAC\n+\n{quality}\n" for name in names
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.name.lower().endswith(".gz"):
+        with gzip.open(path, "wt") as handle:
+            handle.write(text)
+    else:
+        path.write_text(text)
+    return path
+
+
+def pair(folder, r1, r2, **options):
+    """R1 and R2 files with the same read IDs."""
+    return fastq(folder / r1, mate=1, **options), fastq(folder / r2, mate=2, **options)
