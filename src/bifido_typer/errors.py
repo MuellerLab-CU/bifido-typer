@@ -31,3 +31,7 @@ class TableError(BifidoTyperError):
 
 class ManifestError(BifidoTyperError):
     """manifest.tsv is malformed or lacks something required."""
+
+
+class SampleSheetError(BifidoTyperError):
+    """A sample sheet is malformed or names files that cannot be used."""
