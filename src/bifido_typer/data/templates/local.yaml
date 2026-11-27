@@ -1,0 +1,12 @@
+# How to run on this computer: bifido-typer run DIR (or --profile local).
+# Written by bifido-typer $version (`bifido-typer init`); edit it freely.
+
+# CPU cores to use at once. Set to half of this computer's $all_cores, so that it
+# stays usable while a run is going; raise it if nothing else needs them.
+cores: $cores
+
+# A failed job is tried twice more, with the same resources.
+restart-times: 2
+
+# After a job fails, carry on with the jobs that do not depend on it.
+keep-going: true
