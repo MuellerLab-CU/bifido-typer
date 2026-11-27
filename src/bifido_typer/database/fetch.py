@@ -34,6 +34,9 @@ _WAITS = (2, 10)    # seconds before the second and the third try
 _LONGEST_WAIT = 120    # whatever a server asks for
 _CHUNK = 1 << 20
 
+# Where db get puts a database, and so where init looks for one by default.
+DEFAULT_DEST = Path("db")
+
 Progress = Callable[[int, int | None], None]
 Say = Callable[[str], None]
 

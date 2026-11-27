@@ -1,0 +1,38 @@
+# How to run on a Slurm cluster: bifido-typer run DIR --profile slurm.
+# Written by bifido-typer $version (`bifido-typer init`); edit it freely.
+# Needs snakemake-executor-plugin-slurm installed next to Snakemake.
+
+# Each job is submitted with sbatch.
+executor: slurm
+
+# How many jobs may be queued or running at once. Lower it if your cluster limits
+# jobs per user.
+jobs: 100
+
+# A failed job is tried twice more.
+restart-times: 2
+
+# After a job fails, carry on with the jobs that do not depend on it.
+keep-going: true
+
+# After a crash, recompute outputs that were left half written, instead of
+# stopping. (Not keep-incomplete: a half-written table kept on disk looks like a
+# result.)
+rerun-incomplete: true
+
+# Seconds to wait for a finished job's files to appear: on a shared cluster
+# filesystem they can show up on this node a while after the job ends.
+latency-wait: 60
+
+# Submit at most this many jobs per second, to spare the scheduler.
+max-jobs-per-second: 5
+
+# Show each job's exact command in the log.
+printshellcmds: true
+
+# The partition to submit to is left blank, because only you know your cluster;
+# until it is set, jobs go to the cluster's default partition.
+# `sinfo -o "%P %l %m %c"` lists each partition with its time limit, memory and
+# cores. To choose one, remove the # from both lines below and fill in its name.
+# default-resources:
+#   slurm_partition: ""

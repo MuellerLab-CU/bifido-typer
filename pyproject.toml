@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "ruff"]
+dev = ["pytest", "ruff", "pyyaml"]    # pyyaml: tests read what init writes
 
 [project.scripts]
 bifido-typer = "bifido_typer.cli:main"

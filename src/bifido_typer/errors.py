@@ -35,3 +35,7 @@ class ManifestError(BifidoTyperError):
 
 class SampleSheetError(BifidoTyperError):
     """A sample sheet is malformed or names files that cannot be used."""
+
+
+class ProjectError(BifidoTyperError):
+    """A project folder cannot be set up as asked."""

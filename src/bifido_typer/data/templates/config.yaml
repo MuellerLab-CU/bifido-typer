@@ -1,0 +1,14 @@
+# What bifido-typer computes for this project. Written by bifido-typer $version
+# (`bifido-typer init`); edit it freely. How the work is run is in profiles/.
+
+# The reference database: the folder holding manifest.tsv (bifido-typer db get).
+$db_summary
+db: $db
+
+# The sample sheet, relative to this project folder. Lines in it starting with #
+# are not run.
+samples: "config/samples.tsv"
+
+# How base qualities are encoded. Decides only for files whose qualities cannot
+# show it, such as simulated reads; clear phred+64 is refused regardless.
+quality_encoding: $quality

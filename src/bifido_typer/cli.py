@@ -9,11 +9,12 @@ from pathlib import Path
 import click
 
 from bifido_typer import ZIPSTRAIN_PIN, __version__
-from bifido_typer.database.fetch import install
+from bifido_typer.database.fetch import DEFAULT_DEST, install
 from bifido_typer.database.info import describe
 from bifido_typer.database.registry import load_registry, resolve
 from bifido_typer.database.verify import CHECKS, verify
 from bifido_typer.errors import BifidoTyperError
+from bifido_typer.project.init import init_project, report
 
 
 def _installed_zipstrain() -> str:
@@ -91,7 +92,7 @@ def _show_progress(received: int, total: int | None) -> None:
 @click.option("--version", "wanted", help="Which version; the newest if not given.")
 @click.option(
     "--dest",
-    default="db",
+    default=DEFAULT_DEST,
     show_default=True,
     type=click.Path(path_type=Path),
     help="The folder to put the database folder in.",
@@ -163,3 +164,64 @@ def db_info(root: Path) -> None:
             f"{store.bytes / 1e6:>8,.0f} MB  {store.group.n_members:>4} members  "
             f"{store.group.group_id}  {store.group.species}"
         )
+
+
+def _show_reading(done: int, total: int) -> None:
+    if not sys.stderr.isatty():
+        return
+    end = "\n" if done == total else ""
+    click.echo(
+        f"\rreading the first reads of each file: {done}/{total}{end}",
+        nl=False,
+        err=True,
+    )
+
+
+@main.command()
+@click.argument("folder", default=".", type=click.Path(file_okay=False, path_type=Path))
+@click.option(
+    "--fastq-dir",
+    type=click.Path(path_type=Path),
+    help="A folder of FASTQ files, searched with its subfolders.",
+)
+@click.option(
+    "--read-type",
+    type=click.Choice(["paired", "single"]),
+    help="Needed with --fastq-dir: file names alone cannot tell.",
+)
+@click.option(
+    "--samples",
+    type=click.Path(path_type=Path),
+    help="Your own sample sheet, instead of --fastq-dir. Checked, then copied.",
+)
+@click.option(
+    "--db",
+    type=click.Path(path_type=Path),
+    help="The database folder. Default: where `db get` puts it, "
+    "db/<name> under the current folder.",
+)
+@click.option(
+    "--force",
+    is_flag=True,
+    help="Replace files that already exist, keeping each old one as a .bak copy.",
+)
+def init(
+    folder: Path,
+    fastq_dir: Path | None,
+    read_type: str | None,
+    samples: Path | None,
+    db: Path | None,
+    force: bool,
+) -> None:
+    """Set up a project in FOLDER (default: here): samples, config, profiles."""
+    with _reported():
+        project = init_project(
+            folder,
+            fastq_dir=fastq_dir,
+            read_type=read_type,
+            samples=samples,
+            db=db,
+            force=force,
+            progress=_show_reading,
+        )
+    report(project, _say)
