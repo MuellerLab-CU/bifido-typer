@@ -1,0 +1,41 @@
+# bifido-typer: from reads to strain calls.
+#
+# Run in a project folder made by `bifido-typer init`, with --use-conda:
+#   snakemake -s <repo>/workflow/Snakefile -d <project> --use-conda --cores N
+# Without --use-conda, Snakemake ignores each rule's environment and uses
+# whatever bowtie2 and samtools are on PATH, silently.
+#
+# Snakemake itself runs in the outer environment, with bifido-typer installed;
+# the rules that run tools run in workflow/envs/zipstrain.yaml. One file per
+# stage in rules/; common.smk holds what they share.
+
+
+import re
+
+
+# Snakemake runs shell: with /bin/sh, which may have no pipefail. Without it,
+# bowtie2 fails, samtools sort succeeds, and the job exits 0 with a truncated BAM.
+shell.prefix("set -euo pipefail; ")
+
+
+configfile: "config/config.yaml"
+
+
+include: "rules/common.smk"
+
+
+# A wildcard matches only a sample in the sheet, so a stray file name can never
+# be taken for a sample.
+wildcard_constraints:
+    sample="|".join(re.escape(name) for name in SAMPLES),
+
+
+include: "rules/map.smk"
+
+
+# Until stage 1's profiling exists, the BAMs are the result. A temp() file that
+# is asked for here is kept, so both are asked for.
+rule all:
+    input:
+        expand("results/bam/{sample}.bam", sample=SAMPLES),
+        expand("results/bam/{sample}.bam.bai", sample=SAMPLES),

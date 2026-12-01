@@ -18,6 +18,7 @@ dependencies:
 
   # workflow
   - snakemake>=8
+  - snakemake-executor-plugin-slurm   # submits the jobs of profiles/slurm
 
   # the CLI's own dependencies — mirror these in pyproject.toml, which is
   # what `pip install bifido-typer` actually reads

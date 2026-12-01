@@ -12,3 +12,7 @@ samples: "config/samples.tsv"
 # How base qualities are encoded. Decides only for files whose qualities cannot
 # show it, such as simulated reads; clear phred+64 is refused regardless.
 quality_encoding: $quality
+
+# Keep each sample's BAM after it is profiled. false deletes them, which saves
+# space; profiling again (a new database version) then means mapping again.
+keep_bams: false
