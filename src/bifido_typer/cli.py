@@ -209,7 +209,15 @@ def _show_reading(done: int, total: int) -> None:
 
 
 @main.command()
-@click.argument("folder", default=".", type=click.Path(file_okay=False, path_type=Path))
+# Required: a default of "here" put projects wherever the command happened to run,
+# such as inside the code's own folder. Not required by Click itself, so that
+# leaving it out can show an example instead of Click's bare "Missing argument".
+@click.argument(
+    "folder",
+    required=False,
+    metavar="FOLDER",  # shown without [ ], which would mean optional
+    type=click.Path(file_okay=False, path_type=Path),
+)
 @click.option(
     "--fastq-dir",
     type=click.Path(path_type=Path),
@@ -237,14 +245,19 @@ def _show_reading(done: int, total: int) -> None:
     help="Replace files that already exist, keeping each old one as a .bak copy.",
 )
 def init(
-    folder: Path,
+    folder: Path | None,
     fastq_dir: Path | None,
     read_type: str | None,
     samples: Path | None,
     db: Path | None,
     force: bool,
 ) -> None:
-    """Set up a project in FOLDER (default: here): samples, config, profiles."""
+    """Set up a project in FOLDER: samples, config, profiles."""
+    if folder is None:
+        raise click.UsageError(
+            "give the project folder, e.g. "
+            "`bifido-typer init my-project --fastq-dir FASTQ --read-type paired`"
+        )
     with _reported():
         project = init_project(
             folder,
