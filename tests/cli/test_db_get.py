@@ -62,7 +62,7 @@ def test_an_unknown_name_lists_what_there_is(calls):
 
 
 def test_an_unknown_version_lists_what_there_is(calls):
-    result = run("bifido", "--version", "1.0")
+    result = run("bifido", "--version", "3.0")
     assert result.exit_code == 1
     assert "available: 1.9, 1.10" in result.stderr
 

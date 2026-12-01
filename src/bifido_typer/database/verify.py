@@ -22,9 +22,16 @@ from bifido_typer.database.layout import (
     open_layout,
 )
 from bifido_typer.database.manifest import contract, read_manifest
+from bifido_typer.database.registry import load_registry, supported
 from bifido_typer.errors import ManifestError, TableError
 
 CHECKS = ("manifest", "files")
+
+# Every manifest from 1.0.2 on names its version (the database pipeline requires
+# it), and none before did. So a manifest without one is from a deprecated
+# database. Its own zipstrain_version is not quoted: v1.0.1's says 1.3.0, and it
+# was built with 1.2.0.
+FIRST_VERSIONED = "1.0.2"
 
 TABLES = ("typing_genome_meta.tsv", "double_mapping_report.tsv")
 ASSETS = (
@@ -60,6 +67,13 @@ def _manifest(layout: Layout) -> Iterator[str]:
         contract(manifest)
     except ManifestError as exc:
         yield str(exc)
+    if "version" not in manifest:
+        yield (
+            f"manifest.tsv names no version: this database predates "
+            f"{FIRST_VERSIONED} and is deprecated; {supported(load_registry())}. "
+            f"Get it with: bifido-typer db get bifido"
+        )
+        return
     built_with = manifest.get("zipstrain_version")
     if not built_with:
         yield "manifest.tsv lacks zipstrain_version"

@@ -1,8 +1,9 @@
 """Which databases exist, where each is downloaded from, and its checksum.
 
 The registry is data/databases.tsv, shipped inside the package so that `db get`
-works from a plain `pip install`. A new database build is a new row, not an edit:
-old rows keep old results reproducible.
+works from a plain `pip install`. A new database build is a new row. A deprecated
+database's row is removed, so that it can never be installed, and its version is
+listed in DEPRECATED, so that asking for it says why. Zenodo keeps its files.
 """
 
 import re
@@ -11,10 +12,16 @@ from importlib import resources
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from bifido_typer import ZIPSTRAIN_PIN
 from bifido_typer.errors import RegistryError, UnknownDatabaseError
 
 _VERSION = re.compile(r"(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*))*")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
+
+# Published, then withdrawn: 1.0.0 had a malformed manifest, and both were built
+# with zipstrain 1.x, which 2.0 cannot read. Written in full, as the message names
+# them; a request is matched as numbers, so "1.0" finds 1.0.0.
+DEPRECATED = {"bifido": ("1.0.0", "1.0.1")}
 
 
 @dataclass(frozen=True)
@@ -103,6 +110,14 @@ def load_registry(path: Path | None = None) -> list[Entry]:
     return entries
 
 
+def supported(entries: list[Entry]) -> str:
+    """What to use instead, read from the registry so that it never goes stale."""
+    ordered = sorted(entries, key=lambda e: (e.name, _version_key(e.version)))
+    listed = ", ".join(f"{e.name} {e.version}" for e in ordered)
+    verb = "is" if len(ordered) == 1 else "are"
+    return f"only {listed} {verb} supported now, with zipstrain {ZIPSTRAIN_PIN}"
+
+
 def resolve(entries: list[Entry], name: str, version: str | None = None) -> Entry:
     """The entry for a name: the highest version, or exactly the one asked for."""
     named = [e for e in entries if e.name == name]
@@ -117,6 +132,12 @@ def resolve(entries: list[Entry], name: str, version: str | None = None) -> Entr
         # Compared as text: asking for "1.0" must not quietly return "1.0.0".
         if entry.version == version:
             return entry
+    if _VERSION.fullmatch(version):
+        for gone in DEPRECATED.get(name, ()):
+            if _version_key(version) == _version_key(gone):
+                raise UnknownDatabaseError(
+                    f"{name} {gone} is deprecated; {supported(named)}"
+                )
     ordered = sorted(named, key=lambda e: _version_key(e.version))
     available = ", ".join(e.version for e in ordered)
     raise UnknownDatabaseError(

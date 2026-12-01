@@ -53,14 +53,18 @@ def test_verifying_changes_nothing(database):
 @pytest.mark.parametrize(
     "old, new, message",
     [
-        # 2.x rejects the stores, so this database cannot be used at all.
-        ("zipstrain_version\t1.3.0", "zipstrain_version\t2.0.0", "needs 1.3.0"),
-        ("zipstrain_version\t1.3.0\n", "", "lacks zipstrain_version"),
-        ("zipstrain_version\t1.3.0", "zipstrain_version\t", "lacks zipstrain_version"),
+        # zipstrain 2.0 rejects 1.x inputs, so this database cannot be used at all.
+        ("zipstrain_version\t2.0.0", "zipstrain_version\t2.1.0", "needs 2.0.0"),
+        ("zipstrain_version\t2.0.0\n", "", "lacks zipstrain_version"),
+        ("zipstrain_version\t2.0.0", "zipstrain_version\t", "lacks zipstrain_version"),
         # Never a default: a wrong one is a plausible wrong popANI.
         ("store_min_cov\t5\n", "", "lacks store_min_cov"),
         ("store_ani_method\tpopani\n", "", "lacks store_ani_method"),
-        ("store_calculate\tall\n", "", "lacks store_calculate"),
+        (
+            "store_calculate\tgenome_ani+max_identical_stretch\n",
+            "",
+            "lacks store_calculate",
+        ),
         ("store_compare_kernel\tanchor", "store_compare_kernel\t", "compare_kernel"),
         ("store_min_cov\t5", "store_min_cov\tfive", "not a whole number"),
     ],
@@ -73,11 +77,35 @@ def test_an_unusable_manifest(database, old, new, message):
 
 def test_the_v1_0_manifest_defect(database):
     edit(database, MANIFEST, "n_groups\t3", "n_groups    3")
-    assert ("manifest", "manifest.tsv line 5: 1 tab-separated fields, expected 2") in (
+    assert ("manifest", "manifest.tsv line 7: 1 tab-separated fields, expected 2") in (
         problems(database)
     )
     # What could not be looked at is said, not passed over.
     assert "were not checked" in dict(problems(database))["files"]
+
+
+def test_a_database_from_before_1_0_2_is_deprecated(database):
+    # Shaped like v1.0.1's: no version, and a zipstrain_version that was wrong.
+    edit(database, MANIFEST, "version\t1.0.2\n", "")
+    edit(database, MANIFEST, "zipstrain_version\t2.0.0", "zipstrain_version\t1.3.0")
+    assert problems(database) == [
+        (
+            "manifest",
+            "manifest.tsv names no version: this database predates 1.0.2 and is "
+            "deprecated; only bifido 1.0.2 is supported now, with zipstrain 2.0.0. "
+            "Get it with: bifido-typer db get bifido",
+        )
+    ]
+
+
+def test_a_versioned_database_for_another_zipstrain_is_not_called_deprecated(database):
+    edit(database, MANIFEST, "version\t1.0.2", "version\t1.0.3")
+    edit(database, MANIFEST, "zipstrain_version\t2.0.0", "zipstrain_version\t2.1.0")
+    [(check, message)] = problems(database)
+    assert check == "manifest"
+    assert message == (
+        "built with zipstrain 2.1.0; this version of bifido-typer needs 2.0.0"
+    )
 
 
 # ------------------------------------------------------------------------ files

@@ -46,9 +46,9 @@ def test_info(database):
     result = run("info", "--db", database)
     assert result.exit_code == 0, result.output
     for line in (
-        "version      not recorded",
+        "version      1.0.2",
         "groups       3 (2 with a store, 1 without)",
-        "calculate    all",
+        "calculate    genome_ani+max_identical_stretch",
         "genomes      6",
     ):
         assert line in result.output.splitlines()

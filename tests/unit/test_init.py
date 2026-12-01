@@ -133,7 +133,7 @@ def test_config_holds_the_database_the_sheet_and_the_quality(database):
     }
     # The numbers a chunk size is chosen from; the placeholder stores are 4
     # files of 12 bytes each, so the sum rounds to 0 MB.
-    assert "# database version not recorded; 3 groups, 2 with a store; 0 MB" in text
+    assert "# database version 1.0.2; 3 groups, 2 with a store; 0 MB" in text
 
 
 @pytest.mark.parametrize(

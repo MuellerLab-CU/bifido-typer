@@ -7,7 +7,7 @@ from bifido_typer.errors import DatabaseError, ManifestError
 
 def test_info(database):
     info = describe(database)
-    assert info.version is None
+    assert info.version == "1.0.2"
     assert len(info.groups) == 3
     assert info.contract.min_cov == 5
     assert {s.group.group_id for s in info.stores} == {"A", "B"}
@@ -27,10 +27,11 @@ def test_the_largest_store_is_first(database):
     assert [s.group.group_id for s in describe(database).stores] == ["B", "A"]
 
 
-def test_a_version_is_shown_when_there_is_one(database):
-    with (database / "manifest.tsv").open("a") as handle:
-        handle.write("version\t9.9\n")
-    assert describe(database).version == "9.9"
+def test_no_version_is_none_not_a_guess(database):
+    # Databases before 1.0.2 recorded none; info describes them without verifying.
+    path = database / "manifest.tsv"
+    path.write_text(path.read_text().replace("version\t1.0.2\n", "", 1))
+    assert describe(database).version is None
 
 
 def test_a_malformed_manifest_is_refused(database):
