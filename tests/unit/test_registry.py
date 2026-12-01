@@ -3,7 +3,7 @@
 import pytest
 
 from bifido_typer import ZIPSTRAIN_PIN
-from bifido_typer.database.registry import Entry, load_registry, resolve
+from bifido_typer.database.registry import DEPRECATED, Entry, load_registry, resolve
 from bifido_typer.errors import RegistryError, UnknownDatabaseError
 
 HEADER = "name\tversion\turl\tsha256\tzipstrain_version\tdoi"
@@ -34,25 +34,34 @@ def entry(**changes):
 # --------------------------------------------------------- the packaged registry
 
 
-def test_packaged_registry_is_valid_and_lists_only_1_0_1():
-    # 1.0 is deliberately absent: its manifest is malformed.
-    assert [(e.name, e.version) for e in load_registry()] == [("bifido", "1.0.1")]
+def test_packaged_registry_is_valid_and_lists_only_1_0_2():
+    # 1.0.0 and 1.0.1 are deprecated: built with zipstrain 1.x.
+    assert [(e.name, e.version) for e in load_registry()] == [("bifido", "1.0.2")]
 
 
 def test_packaged_row_is_the_published_archive():
     # Pinned in full. A changed digit here is a different database.
     assert resolve(load_registry(), "bifido") == Entry(
         name="bifido",
-        version="1.0.1",
-        url="https://zenodo.org/records/24540766/files/bifido-db-v1.0.1.tar.zst",
-        sha256="e7918b436c0eba6593629e6d0205639f30a4ba0d7c46b152f3bb4ef3ce97181c",
-        zipstrain_version="1.3.0",
-        doi="10.5281/zenodo.24540766",
+        version="1.0.2",
+        url="https://zenodo.org/records/24698051/files/bifido-db-v1.0.2.tar.zst",
+        sha256="a6220123f4cf2625300f9912b37306226bb0e636bb316a986cd7976f1d72817d",
+        zipstrain_version="2.0.0",
+        doi="10.5281/zenodo.24698051",
     )
 
 
 def test_packaged_databases_match_the_zipstrain_pin():
     assert {e.zipstrain_version for e in load_registry()} == {ZIPSTRAIN_PIN}
+
+
+def test_no_deprecated_version_is_in_the_registry():
+    listed = {(e.name, e.version) for e in load_registry()}
+    for name, versions in DEPRECATED.items():
+        for version in versions:
+            assert (name, version) not in listed
+            with pytest.raises(UnknownDatabaseError, match="deprecated"):
+                resolve(load_registry(), name, version)
 
 
 # ---------------------------------------------------------------------- loading
@@ -177,3 +186,36 @@ def test_an_unknown_version_lists_what_exists_in_order():
     entries = [entry(version="1.10"), entry(version="1.9")]
     with pytest.raises(UnknownDatabaseError, match="available: 1.9, 1.10"):
         resolve(entries, "bifido", "3.0")
+
+
+# ------------------------------------------------------------------- deprecated
+
+
+@pytest.mark.parametrize(
+    "asked, named",
+    [("1.0", "1.0.0"), ("1.0.0", "1.0.0"), ("1.0.1", "1.0.1")],
+)
+def test_a_deprecated_version_is_named_with_what_to_use(asked, named):
+    with pytest.raises(UnknownDatabaseError) as raised:
+        resolve(load_registry(), "bifido", asked)
+    assert str(raised.value) == (
+        f"bifido {named} is deprecated; "
+        f"only bifido 1.0.2 is supported now, with zipstrain {ZIPSTRAIN_PIN}"
+    )
+
+
+@pytest.mark.parametrize("asked", ["1.0.3", "2.0", "0.9"])
+def test_a_version_never_published_does_not_exist(asked):
+    with pytest.raises(UnknownDatabaseError) as raised:
+        resolve(load_registry(), "bifido", asked)
+    assert str(raised.value) == f"no version {asked!r} of 'bifido'; available: 1.0.2"
+
+
+def test_a_listed_version_wins_over_the_deprecation_list():
+    # Rows are what is installable; the list only explains an absence.
+    assert resolve([entry(version="1.0.1")], "bifido", "1.0.1").version == "1.0.1"
+
+
+def test_a_version_that_is_not_a_number_is_not_deprecated():
+    with pytest.raises(UnknownDatabaseError, match="no version 'v1.0.1'"):
+        resolve(load_registry(), "bifido", "v1.0.1")

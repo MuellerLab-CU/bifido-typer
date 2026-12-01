@@ -25,19 +25,19 @@ $ pip install git+https://github.com/MuellerLab-CU/bifido-typer
 
 ## Quickstart
 
-**1. Get the database.** A 1.0 GB download, 3.6 GB once extracted. The
+**1. Get the database.** A 0.6 GB download, 3.4 GB once extracted. The
 checksum is verified before anything is extracted.
 
 ```console
 $ bifido-typer db get bifido --dest db
-db/bifido-db-v1.0.1
+db/bifido-db-v1.0.2
 ```
 
 **2. Set up a project.**
 
 ```console
 $ bifido-typer init my-study --fastq-dir /data/fastq --read-type paired \
-      --db db/bifido-db-v1.0.1
+      --db db/bifido-db-v1.0.2
 ```
 
 `init` generates exactly four files in the project folder, here `my-study/`:
@@ -122,7 +122,7 @@ Pass a sheet instead of a folder:
 
 ```console
 $ bifido-typer init my-study --samples my_samples.tsv \
-      --db db/bifido-db-v1.0.1
+      --db db/bifido-db-v1.0.2
 ```
 
 `init` checks the sheet and copies it to `config/samples.tsv`. If anything is

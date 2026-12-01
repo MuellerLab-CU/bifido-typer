@@ -77,13 +77,15 @@ def database(tmp_path):
     (root / "manifest.tsv").write_text(
         tsv(
             ("key", "value"),
-            ("zipstrain_version", "1.3.0"),
+            ("database_name", "bifido-db"),
+            ("version", "1.0.2"),
+            ("zipstrain_version", "2.0.0"),
             ("reference_fasta", f"reference/{FASTA}"),
             ("n_genomes", 6),
             ("n_groups", 3),
             ("store_min_cov", "5"),
             ("store_ani_method", "popani"),
-            ("store_calculate", "all"),
+            ("store_calculate", "genome_ani+max_identical_stretch"),
             ("store_compare_kernel", "anchor"),
         )
     )
