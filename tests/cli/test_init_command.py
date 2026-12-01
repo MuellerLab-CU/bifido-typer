@@ -121,3 +121,30 @@ def test_names_the_samples_whose_quality_encoding_was_assumed(tmp_path, database
         "note: quality encoding could not be told for 1 sample(s); used phred33: sim1"
         in result.stderr.splitlines()
     )
+
+
+def test_the_project_folder_must_be_given(tmp_path, database, monkeypatch):
+    reads = tmp_path / "fastq"
+    pair(reads, "s1_R1.fastq.gz", "s1_R2.fastq.gz")
+    here = tmp_path / "here"
+    here.mkdir()
+    monkeypatch.chdir(here)
+    result = run("--fastq-dir", reads, "--read-type", "paired", "--db", database)
+    assert result.exit_code == 2  # a usage error, as for any missing argument
+    assert "give the project folder, e.g. `bifido-typer init my-project" in (
+        result.stderr
+    )
+    assert "init [OPTIONS] FOLDER\n" in result.stderr  # not [FOLDER]: optional
+    assert list(here.iterdir()) == []
+
+
+def test_dot_still_means_this_folder(tmp_path, database, monkeypatch):
+    reads = tmp_path / "fastq"
+    pair(reads, "s1_R1.fastq.gz", "s1_R2.fastq.gz")
+    here = tmp_path / "here"
+    here.mkdir()
+    monkeypatch.chdir(here)
+    result = run(".", "--fastq-dir", reads, "--read-type", "paired", "--db", database)
+    assert result.exit_code == 0, result.output
+    assert (here / "config" / "samples.tsv").is_file()
+    assert (here / "profiles" / "slurm" / "config.yaml").is_file()
