@@ -160,7 +160,13 @@ def test_odd_folder_names_survive_the_config(database, tmp_path, name):
 def test_local_uses_half_the_cores(monkeypatch):
     monkeypatch.setattr(init, "cores", lambda: (4, 8))
     text = local_text()
-    assert yaml.safe_load(text) == {"cores": 4, "restart-times": 2, "keep-going": True}
+    assert yaml.safe_load(text) == {
+        "cores": 4,
+        "restart-times": 2,
+        "keep-going": True,
+        "rerun-incomplete": True,
+        "software-deployment-method": "conda",
+    }
     assert "half of this computer's 8" in text
 
 
@@ -183,6 +189,7 @@ def test_slurm_leaves_the_partition_to_the_user():
     text = slurm_text()
     assert yaml.safe_load(text) == {
         "executor": "slurm",
+        "software-deployment-method": "conda",
         "jobs": 100,
         "restart-times": 2,
         "keep-going": True,

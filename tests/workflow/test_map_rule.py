@@ -60,7 +60,18 @@ def test_one_map_job_per_sample_with_its_own_reads(tmp_path, database):
     # The pair's unpaired file is listed in the sheet but never mapped.
     assert str(lone) not in out
     assert "samtools view -b -F 4 -" in out
-    assert "samtools sort -@ 2 -O bam -o" in out
+    assert 'samtools sort -@ 2 -T "$tmp".sort -O bam -o' in out
+
+
+def test_a_killed_attempts_leftovers_are_cleared_before_mapping(tmp_path, database):
+    # samtools sort over a killed sort's chunks exits 0 with reads missing.
+    p1, p2 = pair(tmp_path / "reads", "p_1.fastq.gz", "p_2.fastq.gz")
+    folder = project(tmp_path, database, [("p", "paired", p1, p2, "")])
+    out = dry_run(folder).stdout
+    cleared = out.index('rm -f "$tmp" results/bam/p.bam.bai.tmp "$tmp".sort.*.bam')
+    assert cleared < out.index("bowtie2 -x")
+    # The chunks are named where the cleanup looks for them.
+    assert '-T "$tmp".sort ' in out
 
 
 def test_lanes_go_to_bowtie2_as_one_comma_list(tmp_path, database):

@@ -10,3 +10,13 @@ restart-times: 2
 
 # After a job fails, carry on with the jobs that do not depend on it.
 keep-going: true
+
+# After a crash, recompute outputs that were left half written, instead of
+# stopping. (Not keep-incomplete: a half-written table kept on disk looks like a
+# result.)
+rerun-incomplete: true
+
+# Run each rule that names a conda environment in it, which Snakemake builds
+# from workflow/envs/ the first time (as --use-conda does). conda must be
+# installed. The first build needs a few GB of memory.
+software-deployment-method: conda
