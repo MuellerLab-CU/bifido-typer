@@ -1,15 +1,21 @@
 """Can this copy of a database be used, and is it all there?
 
-Deliberately basic. Whether the contents are right is proved once, by the pipeline
-that builds the database, and the sha256 of the download shows that this is what it
-built. What that cannot show is whether this version of bifido-typer can use it, and
-whether files have gone missing since.
+Deliberately basic by default. Whether the contents are right is proved once, by the
+pipeline that builds the database, and the sha256 of the download shows that this is
+what it built. What that cannot show is whether this version of bifido-typer can use
+it, and whether files have gone missing since.
+
+Asked for, it also compares every file with CHECKSUMS, which the pipeline writes: for
+a copy that has sat on a cluster for months, been moved, or been copied by hand.
 """
 
 import csv
-from collections.abc import Iterator
+import hashlib
+import os
+import re
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from bifido_typer import ZIPSTRAIN_PIN
 from bifido_typer.database.groups import Group, read_groups
@@ -21,11 +27,30 @@ from bifido_typer.database.layout import (
     Layout,
     open_layout,
 )
-from bifido_typer.database.manifest import contract, read_manifest
+from bifido_typer.database.manifest import (
+    contract,
+    presence,
+    profile_filters,
+    read_manifest,
+)
 from bifido_typer.database.registry import load_registry, supported
 from bifido_typer.errors import ManifestError, TableError
 
 CHECKS = ("manifest", "files")
+CONTENTS = "contents"  # only when asked: it reads every byte
+
+# "<sha256>  <relative path>", one per file, as `sha256sum -c` reads it. It lists
+# every file but itself.
+CHECKSUMS = "CHECKSUMS"
+_CHECKSUM_LINE = re.compile(r"([0-9a-f]{64})  (.+)")
+_CHUNK = 1 << 20
+
+Progress = Callable[[int, int], None]
+
+
+def _quiet(*_: object) -> None:
+    pass
+
 
 # Every manifest from 1.0.2 on names its version (the database pipeline requires
 # it), and none before did. So a manifest without one is from a deprecated
@@ -48,11 +73,16 @@ class Problem:
     message: str
 
 
-def verify(root: Path) -> list[Problem]:
-    """Every problem found; an empty list means both checks passed."""
+def verify(
+    root: Path, *, contents: bool = False, progress: Progress = _quiet
+) -> list[Problem]:
+    """Every problem found; an empty list means every check run passed."""
     layout = open_layout(root)
     problems = [Problem("manifest", message) for message in _manifest(layout)]
     problems += [Problem("files", message) for message in _files(layout)]
+    if contents:
+        found = _contents(layout, progress)
+        problems += [Problem(CONTENTS, message) for message in found]
     return problems
 
 
@@ -74,6 +104,13 @@ def _manifest(layout: Layout) -> Iterator[str]:
             f"Get it with: bifido-typer db get bifido"
         )
         return
+    # What a query must be profiled and called with. Checked only for a database
+    # this version can use: a deprecated one gets its one message above.
+    for read in (presence, profile_filters):
+        try:
+            read(manifest)
+        except ManifestError as exc:
+            yield str(exc)
     built_with = manifest.get("zipstrain_version")
     if not built_with:
         yield "manifest.tsv lacks zipstrain_version"
@@ -154,3 +191,79 @@ def _profiles(layout: Layout, storeless: list[Group]) -> Iterator[str]:
             path = layout.root / found[sample]
             if not path.is_file() or path.stat().st_size == 0:
                 yield f"group {group.group_id}: {found[sample]} is missing or empty"
+
+
+def _contents(layout: Layout, progress: Progress) -> Iterator[str]:
+    """Every file against CHECKSUMS: changed, missing, or not listed."""
+    try:
+        text = (layout.root / CHECKSUMS).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        yield f"{CHECKSUMS} is missing"
+        return
+    except (OSError, UnicodeDecodeError) as exc:
+        yield f"{CHECKSUMS} cannot be read: {exc}"
+        return
+
+    listed: dict[str, str] = {}
+    for number, line in enumerate(text.split("\n"), start=1):
+        line = line.removesuffix("\r")
+        if not line:
+            continue
+        where = f"{CHECKSUMS} line {number}"
+        match = _CHECKSUM_LINE.fullmatch(line)
+        if not match:
+            yield f"{where}: not '<sha256>  <path>'"
+            continue
+        digest, name = match.groups()
+        # Refused before anything is opened, so that this file cannot make the
+        # check read outside the database. Only the plain spelling is taken:
+        # "./a" and "a" would otherwise be two entries for one file.
+        path = PurePosixPath(name)
+        if path.is_absolute() or ".." in path.parts or str(path) != name:
+            yield f"{where}: {name!r} is not a plain path inside the database"
+            continue
+        if name in listed:
+            yield f"{CHECKSUMS} lists {name} twice"
+            continue
+        listed[name] = digest
+
+    for name in sorted(_everything(layout.root) - set(listed) - {CHECKSUMS}):
+        yield f"{name} is not listed in {CHECKSUMS}"
+
+    sizes: dict[str, int] = {}
+    for name in sorted(listed):
+        path = layout.root / name
+        # The database has no links, and one could lead out of it.
+        if path.is_symlink() or not path.resolve().is_relative_to(layout.root):
+            yield f"{name} is, or is inside, a symbolic link"
+        elif not path.is_file():
+            yield f"{name} is missing"
+        else:
+            sizes[name] = path.stat().st_size
+
+    total, done = sum(sizes.values()), 0
+    for name in sizes:
+        digest = hashlib.sha256()
+        try:
+            with (layout.root / name).open("rb") as handle:
+                while chunk := handle.read(_CHUNK):
+                    digest.update(chunk)
+                    done += len(chunk)
+                    progress(done, total)
+        except OSError as exc:
+            yield f"{name} cannot be read: {exc.strerror or exc}"
+            continue
+        if digest.hexdigest() != listed[name]:
+            yield f"{name} has changed: its sha256 is not the one in {CHECKSUMS}"
+
+
+def _everything(root: Path) -> set[str]:
+    """Every file and link under root, as CHECKSUMS spells it. Links not followed."""
+    found = set()
+    for folder, subfolders, files in os.walk(root):
+        here = Path(folder)
+        # os.walk lists a link to a folder with the folders and does not enter it.
+        links = [name for name in subfolders if (here / name).is_symlink()]
+        for name in (*files, *links):
+            found.add((here / name).relative_to(root).as_posix())
+    return found

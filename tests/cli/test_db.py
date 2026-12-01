@@ -1,4 +1,5 @@
 from click.testing import CliRunner
+from conftest import write_checksums
 
 from bifido_typer.cli import main
 
@@ -13,7 +14,7 @@ def test_verify_passes_with_exit_code_0(database):
     assert result.output.splitlines() == [
         "ok    manifest",
         "ok    files",
-        "note  file contents are not checked here",
+        "note  file contents are not checked here; see --contents",
     ]
 
 
@@ -26,7 +27,31 @@ def test_verify_lists_every_problem_and_exits_1(database):
         "ok    manifest",
         "FAIL  files: stores/A/matrix_db.h5 is missing",
         "FAIL  files: stores/B/matrix_db.h5 is missing",
-        "note  file contents are not checked here",
+        "note  file contents are not checked here; see --contents",
+    ]
+
+
+def test_verify_contents_passes(database):
+    write_checksums(database)
+    result = run("verify", "--db", database, "--contents")
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines() == [
+        "ok    manifest",
+        "ok    files",
+        "ok    contents",
+    ]
+
+
+def test_verify_contents_names_what_changed(database):
+    write_checksums(database)
+    (database / "assets" / "null_model.parquet").write_text("changed\n")
+    result = run("verify", "--db", database, "--contents")
+    assert result.exit_code == 1
+    assert result.output.splitlines() == [
+        "ok    manifest",
+        "ok    files",
+        "FAIL  contents: assets/null_model.parquet has changed: "
+        "its sha256 is not the one in CHECKSUMS",
     ]
 
 
@@ -49,6 +74,9 @@ def test_info(database):
         "version      1.0.2",
         "groups       3 (2 with a store, 1 without)",
         "calculate    genome_ani+max_identical_stretch",
+        "presence     ber 0.5, fug 1.0, min_cov_use_fug 2.0, min_coverage 0.1",
+        "filters      min_mapq 0, min_baseq 13, min_read_ani 0.95, min_freq 0.01, "
+        "read_inclusion paired",
         "genomes      6",
     ):
         assert line in result.output.splitlines()

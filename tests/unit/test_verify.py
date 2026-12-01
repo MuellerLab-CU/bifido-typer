@@ -1,7 +1,9 @@
 """Break a good database one way at a time; the right check must report it."""
 
+import hashlib
+
 import pytest
-from conftest import FASTA
+from conftest import FASTA, write_checksums
 
 from bifido_typer.database.layout import open_layout
 from bifido_typer.database.verify import verify
@@ -254,3 +256,156 @@ def test_two_candidates_give_no_hint(database):
 def test_not_a_folder(tmp_path):
     with pytest.raises(DatabaseError, match="not a folder"):
         open_layout(tmp_path / "nothing")
+
+
+# ----------------------------------------------- what a query is profiled with
+
+
+@pytest.mark.parametrize(
+    "old, new, message",
+    [
+        ("presence_fug\t1.0\n", "", "lacks presence_fug"),
+        ("presence_ber\t0.5", "presence_ber\thalf", "presence_ber is 'half'"),
+        ('"read_inclusion": "paired"', '"read_inclusion": "both"', "read_inclusion"),
+    ],
+)
+def test_presence_and_filters_are_required(database, old, new, message):
+    edit(database, MANIFEST, old, new)
+    [(check, found)] = problems(database)
+    assert check == "manifest"
+    assert message in found
+
+
+def test_a_manifest_without_filters_is_refused(database):
+    path = database / MANIFEST
+    lines = path.read_text().splitlines(keepends=True)
+    path.write_text("".join(x for x in lines if not x.startswith("profile_filters")))
+    assert problems(database) == [("manifest", "manifest.tsv lacks profile_filters")]
+
+
+def test_a_deprecated_database_gets_one_message_not_a_list(database):
+    # v1.0.1 has neither a version nor any of these keys.
+    for key in ("version\t1.0.2\n", "presence_ber\t0.5\n", "presence_fug\t1.0\n"):
+        edit(database, MANIFEST, key, "")
+    [(check, message)] = problems(database)
+    assert "deprecated" in message
+
+
+# --------------------------------------------------------------------- contents
+
+
+def contents(root):
+    return [m for c, m in problems_with_contents(root) if c == "contents"]
+
+
+def problems_with_contents(root):
+    return [(p.check, p.message) for p in verify(root, contents=True)]
+
+
+def test_a_good_copy_passes_contents(database):
+    write_checksums(database)
+    assert problems_with_contents(database) == []
+
+
+def test_plain_verify_never_reads_checksums(database):
+    # Absent, or nonsense: neither matters unless --contents is asked for.
+    assert problems(database) == []
+    (database / "CHECKSUMS").write_text("not a checksum\n")
+    assert problems(database) == []
+
+
+def test_checksums_missing(database):
+    assert contents(database) == ["CHECKSUMS is missing"]
+
+
+def test_a_changed_byte_is_named(database):
+    write_checksums(database)
+    path = database / "stores" / "B" / "matrix_db.h5"
+    path.write_bytes(path.read_bytes().replace(b"p", b"q", 1))
+    assert problems_with_contents(database) == [
+        (
+            "contents",
+            "stores/B/matrix_db.h5 has changed: its sha256 is not the one in CHECKSUMS",
+        )
+    ]
+
+
+def test_a_listed_file_that_is_gone(database):
+    write_checksums(database)
+    (database / "tables" / "presence_exclusions.tsv").write_text("x\n")
+    write_checksums(database)
+    # A file plain verify does not look at, so only contents can notice.
+    (database / "tables" / "presence_exclusions.tsv").unlink()
+    assert problems_with_contents(database) == [
+        ("contents", "tables/presence_exclusions.tsv is missing")
+    ]
+
+
+def test_a_file_not_listed(database):
+    write_checksums(database)
+    (database / "stores" / "A" / "notes.txt").write_text("added later\n")
+    assert contents(database) == ["stores/A/notes.txt is not listed in CHECKSUMS"]
+
+
+@pytest.mark.parametrize(
+    "line, message",
+    [
+        ("abc  ref.fna", "line 1: not '<sha256>  <path>'"),
+        (f"{'a' * 64} reference/ref.fna", "line 1: not '<sha256>  <path>'"),
+        (f"{'a' * 64}  /etc/passwd", "'/etc/passwd' is not a plain path"),
+        (f"{'a' * 64}  ../outside", "'../outside' is not a plain path"),
+        (f"{'a' * 64}  reference/../../outside", "is not a plain path"),
+        (f"{'a' * 64}  ./manifest.tsv", "'./manifest.tsv' is not a plain path"),
+    ],
+)
+def test_a_bad_line_is_refused_before_anything_is_read(database, line, message):
+    write_checksums(database)
+    path = database / "CHECKSUMS"
+    path.write_text(line + "\n" + path.read_text())
+    found = contents(database)
+    assert any(message in m for m in found), found
+    # Nothing was opened outside the database, and nothing else went wrong.
+    assert len(found) == 1
+
+
+def test_a_file_listed_twice(database):
+    write_checksums(database)
+    path = database / "CHECKSUMS"
+    first = path.read_text().splitlines()[0]
+    path.write_text(path.read_text() + first + "\n")
+    assert contents(database) == [f"CHECKSUMS lists {first.split('  ')[1]} twice"]
+
+
+def test_a_symbolic_link_is_not_followed(database, tmp_path):
+    outside = tmp_path / "outside.txt"
+    outside.write_text("not part of the database\n")
+    write_checksums(database)
+    (database / "tables" / "linked.tsv").symlink_to(outside)
+    path = database / "CHECKSUMS"
+    digest = hashlib.sha256(outside.read_bytes()).hexdigest()
+    path.write_text(path.read_text() + f"{digest}  tables/linked.tsv\n")
+    assert contents(database) == ["tables/linked.tsv is, or is inside, a symbolic link"]
+
+
+def test_a_linked_folder_is_listed_not_entered(database, tmp_path):
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "elsewhere" / "big.bin").write_text("x\n")
+    write_checksums(database)
+    (database / "stores" / "Z").symlink_to(tmp_path / "elsewhere")
+    assert contents(database) == ["stores/Z is not listed in CHECKSUMS"]
+
+
+def test_a_file_reached_through_a_linked_folder_is_not_read(database, tmp_path):
+    (tmp_path / "elsewhere").mkdir()
+    secret = tmp_path / "elsewhere" / "big.bin"
+    secret.write_text("outside the database\n")
+    write_checksums(database)
+    (database / "stores" / "Z").symlink_to(tmp_path / "elsewhere")
+    digest = hashlib.sha256(secret.read_bytes()).hexdigest()
+    path = database / "CHECKSUMS"
+    path.write_text(path.read_text() + f"{digest}  stores/Z/big.bin\n")
+    # Its sha256 is right, so only the link check can stop it.
+    assert contents(database) == [
+        "stores/Z is not listed in CHECKSUMS",
+        "stores/Z/big.bin is, or is inside, a symbolic link",
+    ]

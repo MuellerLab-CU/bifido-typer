@@ -12,7 +12,7 @@ from bifido_typer import ZIPSTRAIN_PIN, __version__
 from bifido_typer.database.fetch import DEFAULT_DEST, install
 from bifido_typer.database.info import describe
 from bifido_typer.database.registry import load_registry, resolve
-from bifido_typer.database.verify import CHECKS, verify
+from bifido_typer.database.verify import CHECKS, CHECKSUMS, CONTENTS, verify
 from bifido_typer.errors import BifidoTyperError
 from bifido_typer.project.init import init_project, report
 
@@ -113,21 +113,40 @@ def db_get(name: str, wanted: str | None, dest: Path, force: bool) -> None:
     click.echo(folder)
 
 
+def _show_hashing(done: int, total: int) -> None:
+    if not sys.stderr.isatty():
+        return
+    end = "\n" if done == total else ""
+    click.echo(
+        f"\rchecking contents: {done / 1e6:,.0f} of {total / 1e6:,.0f} MB{end}",
+        nl=False,
+        err=True,
+    )
+
+
 @db.command("verify")
 @_db_option
+@click.option(
+    "--contents",
+    is_flag=True,
+    help=f"Also compare every file with the database's {CHECKSUMS} file. Reads "
+    "every byte, so it takes a while; for a copy that was moved, copied by hand or "
+    "has sat for a long time. A fresh `db get` is already checked as a whole.",
+)
 @click.pass_context
-def db_verify(ctx: click.Context, root: Path) -> None:
+def db_verify(ctx: click.Context, root: Path, contents: bool) -> None:
     """Check that a database can be used and has all its files. Exits 1 if not."""
     with _reported():
-        problems = verify(root)
-    for check in CHECKS:
+        problems = verify(root, contents=contents, progress=_show_hashing)
+    for check in (*CHECKS, CONTENTS) if contents else CHECKS:
         found = [problem for problem in problems if problem.check == check]
         if not found:
             click.echo(f"ok    {check}")
         for problem in found:
             click.echo(f"FAIL  {check}: {problem.message}")
     # "ok" must not be read as more than was looked at.
-    click.echo("note  file contents are not checked here")
+    if not contents:
+        click.echo("note  file contents are not checked here; see --contents")
     if problems:
         ctx.exit(1)
 
@@ -155,6 +174,18 @@ def db_info(root: Path) -> None:
         ("ani_method", settings.ani_method),
         ("calculate", settings.calculate),
         ("kernel", settings.compare_kernel),
+        (
+            "presence",
+            f"ber {info.presence.ber}, fug {info.presence.fug}, "
+            f"min_cov_use_fug {info.presence.min_cov_use_fug}, "
+            f"min_coverage {info.presence.min_coverage}",
+        ),
+        (
+            "filters",
+            ", ".join(
+                f"{name} {value}" for name, value in vars(info.profile_filters).items()
+            ),
+        ),
         ("store size", f"{total / 1e6:,.0f} MB in total"),
     ):
         click.echo(f"{label:<12} {value}")

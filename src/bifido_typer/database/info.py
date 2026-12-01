@@ -5,7 +5,15 @@ from pathlib import Path
 
 from bifido_typer.database.groups import Group, read_groups
 from bifido_typer.database.layout import STORE_FILES, open_layout
-from bifido_typer.database.manifest import Contract, contract, read_manifest
+from bifido_typer.database.manifest import (
+    Contract,
+    Presence,
+    ProfileFilters,
+    contract,
+    presence,
+    profile_filters,
+    read_manifest,
+)
 from bifido_typer.errors import DatabaseError
 
 
@@ -21,6 +29,8 @@ class DatabaseInfo:
     version: str | None
     manifest: dict[str, str]
     contract: Contract
+    presence: Presence
+    profile_filters: ProfileFilters
     groups: list[Group]
     stores: list[StoreSize]    # largest first
 
@@ -29,6 +39,8 @@ def describe(root: Path) -> DatabaseInfo:
     layout = open_layout(root)
     manifest = read_manifest(layout.manifest)
     settings = contract(manifest)
+    calls = presence(manifest)
+    filters = profile_filters(manifest)
     groups = read_groups(layout.tables / "species_groups.tsv")
     sizes = []
     for group in groups:
@@ -45,6 +57,8 @@ def describe(root: Path) -> DatabaseInfo:
         version=manifest.get("version"),
         manifest=manifest,
         contract=settings,
+        presence=calls,
+        profile_filters=filters,
         groups=groups,
         stores=sorted(sizes, key=lambda s: (-s.bytes, s.group.group_id)),
     )
