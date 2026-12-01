@@ -33,7 +33,7 @@
 # --until map, --forcerun map, --rerun-triggers mtime, ...
 #
 # TWO ENVIRONMENTS, on purpose: this job runs in the outer one (snakemake, the
-# Slurm plugin and bifido-typer: --env, default "bifido-typer"); each tool rule
+# Slurm plugin and bifido-typer: --env, default "bifido-typer-dev"); each tool rule
 # runs in the one Snakemake builds from workflow/envs/ (the profile's
 # software-deployment-method: conda).
 
@@ -48,7 +48,7 @@ Run from the project folder (sbatch --chdir=PROJECT, or cd PROJECT first).
   --snakefile FILE   (default: workflow/Snakefile of the clone this script is in)
   --profile DIR      (default: profiles/slurm in the project)
   --env NAME         conda env with snakemake and bifido-typer
-                                                   (default: bifido-typer)
+                                                   (default: bifido-typer-dev)
   --dry-run, -n      print the plan and exit; submits nothing
   --unlock           release the lock a killed run left, then exit
   -h, --help
@@ -71,7 +71,7 @@ if [[ -n "$SCRIPT" && -f "$SCRIPT" ]]; then
     SNAKEFILE="$(cd "$(dirname "$SCRIPT")/.." && pwd)/workflow/Snakefile"
 fi
 
-PROJECT="$PWD"; PROFILE="profiles/slurm"; ENV="${BIFIDO_TYPER_ENV:-bifido-typer}"
+PROJECT="$PWD"; PROFILE="profiles/slurm"; ENV="${BIFIDO_TYPER_ENV:-bifido-typer-dev}"
 DRY=0; UNLOCK=0; EXTRA=()
 
 while [[ $# -gt 0 ]]; do
