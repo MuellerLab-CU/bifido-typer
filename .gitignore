@@ -14,6 +14,8 @@ results/
 .snakemake/
 db/
 
+# local-only: real samples and a database copy for trying the code on a laptop
+dev-test/
 
 .DS_Store
 
