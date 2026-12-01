@@ -13,6 +13,17 @@ GROUPS = {
     "C": (False, 1),
 }
 FASTA = "ref.fna"
+# As in database v1.0.2's manifest.
+PRESENCE = {
+    "presence_ber": "0.5",
+    "presence_fug": "1.0",
+    "presence_min_cov_use_fug": "2.0",
+    "presence_min_coverage": "0.1",
+}
+FILTERS = (
+    '{"min_baseq": 13, "min_freq": 0.01, "min_mapq": 0, '
+    '"min_read_ani": 0.95, "read_inclusion": "paired"}'
+)
 
 
 def samples(gid):
@@ -87,9 +98,29 @@ def database(tmp_path):
             ("store_ani_method", "popani"),
             ("store_calculate", "genome_ani+max_identical_stretch"),
             ("store_compare_kernel", "anchor"),
+            *PRESENCE.items(),
+            ("profile_filters", FILTERS),
         )
     )
     return root
+
+
+def write_checksums(root):
+    """CHECKSUMS for the database as it is now, as the database pipeline writes it.
+
+    Not part of the fixture: plain `db verify` does not need it, and the fixture
+    holds nothing that it does not need.
+    """
+    import hashlib
+
+    files = sorted(p for p in root.rglob("*") if p.is_file() and p.name != "CHECKSUMS")
+    (root / "CHECKSUMS").write_text(
+        "".join(
+            f"{hashlib.sha256(p.read_bytes()).hexdigest()}  "
+            f"{p.relative_to(root).as_posix()}\n"
+            for p in files
+        )
+    )
 
 
 # ------------------------------------------------------------------- FASTQ files
