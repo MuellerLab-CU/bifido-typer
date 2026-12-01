@@ -130,6 +130,7 @@ def test_config_holds_the_database_the_sheet_and_the_quality(database):
         "db": str(database.resolve()),
         "samples": "config/samples.tsv",
         "quality_encoding": "phred33",
+        "keep_bams": False,
     }
     # The numbers a chunk size is chosen from; the placeholder stores are 4
     # files of 12 bytes each, so the sum rounds to 0 MB.
@@ -171,6 +172,13 @@ def test_half_the_cores_is_at_least_one(monkeypatch, available):
     assert init.cores() == (max(1, available // 2), available)
 
 
+def test_slurm_starts_map_at_the_pilots_resources():
+    # 16 CPUs, 16 GB, 12 h: legacy/run_type_profile.sh, until measured.
+    settings = yaml.safe_load(slurm_text())
+    assert settings["set-threads"] == {"map": 16}
+    assert settings["set-resources"] == {"map": {"mem_mb": 16384, "runtime": 720}}
+
+
 def test_slurm_leaves_the_partition_to_the_user():
     text = slurm_text()
     assert yaml.safe_load(text) == {
@@ -182,6 +190,8 @@ def test_slurm_leaves_the_partition_to_the_user():
         "latency-wait": 60,
         "max-jobs-per-second": 5,
         "printshellcmds": True,
+        "set-threads": {"map": 16},
+        "set-resources": {"map": {"mem_mb": 16384, "runtime": 720}},
     }
     assert 'sinfo -o "%P %l %m %c"' in text
     assert '#   slurm_partition: ""' in text

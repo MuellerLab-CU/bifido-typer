@@ -94,6 +94,8 @@ def database(tmp_path):
             ("reference_fasta", f"reference/{FASTA}"),
             ("n_genomes", 6),
             ("n_groups", 3),
+            ("bowtie2_extra_args", "none"),
+            ("samtools_view_flags", "-F 4"),
             ("store_min_cov", "5"),
             ("store_ani_method", "popani"),
             ("store_calculate", "genome_ani+max_identical_stretch"),
