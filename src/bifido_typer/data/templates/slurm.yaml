@@ -35,16 +35,19 @@ max-jobs-per-second: 5
 # Show each job's exact command in the log.
 printshellcmds: true
 
-# CPUs for each kind of job. Starting values, from the pilot's per-sample job;
-# results/benchmarks/ records what each job used, so set these from that.
+# CPUs for each kind of job. results/benchmarks/ records what each job used
+# (mean_load 1200 = 12 CPUs busy), so adjust these from that.
 set-threads:
   map: 16
 
-# Memory (MB) and time limit (minutes) for each kind of job, from the same place.
+# Memory and time limit (minutes) for each kind of job. mem_mb reaches sbatch as
+# --mem, which Slurm reads as MiB, the unit of max_rss in results/benchmarks/.
+# map: 46 samples of 0.4-7 GB of FASTQ peaked at 2.2-2.4 GiB whatever their size
+# (samtools sort's buffers), and took at most 69 minutes.
 set-resources:
   map:
-    mem_mb: 16384
-    runtime: 720
+    mem_mb: 6144
+    runtime: 360
 
 # The partition to submit to is left blank, because only you know your cluster;
 # until it is set, jobs go to the cluster's default partition.

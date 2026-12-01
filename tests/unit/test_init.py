@@ -178,11 +178,11 @@ def test_half_the_cores_is_at_least_one(monkeypatch, available):
     assert init.cores() == (max(1, available // 2), available)
 
 
-def test_slurm_starts_map_at_the_pilots_resources():
-    # 16 CPUs, 16 GB, 12 h: legacy/run_type_profile.sh, until measured.
+def test_slurm_sets_map_from_the_alpine_benchmarks():
+    # 46 samples on Alpine: peak 2.4 GiB, longest 69 min. CPUs still the pilot's.
     settings = yaml.safe_load(slurm_text())
     assert settings["set-threads"] == {"map": 16}
-    assert settings["set-resources"] == {"map": {"mem_mb": 16384, "runtime": 720}}
+    assert settings["set-resources"] == {"map": {"mem_mb": 8192, "runtime": 360}}
 
 
 def test_slurm_leaves_the_partition_to_the_user():
@@ -198,7 +198,7 @@ def test_slurm_leaves_the_partition_to_the_user():
         "max-jobs-per-second": 5,
         "printshellcmds": True,
         "set-threads": {"map": 16},
-        "set-resources": {"map": {"mem_mb": 16384, "runtime": 720}},
+        "set-resources": {"map": {"mem_mb": 8192, "runtime": 360}},
     }
     assert 'sinfo -o "%P %l %m %c"' in text
     assert '#   slurm_partition: ""' in text
