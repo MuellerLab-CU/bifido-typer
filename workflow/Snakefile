@@ -32,11 +32,13 @@ wildcard_constraints:
 
 include: "rules/map.smk"
 include: "rules/profile.smk"
+include: "rules/plan.smk"
 
 
-# Until the comparison exists, each sample's presence.tsv is the result. BAMs
-# and profiles are not asked for here: a temp() file asked for here is kept,
-# which would make keep_bams and keep_profiles mean nothing.
+# Until the comparison exists, the plan is the result, and it needs every
+# sample's presence.tsv. BAMs and profiles are not asked for here: a temp() file
+# asked for here is kept, which would make keep_bams and keep_profiles mean
+# nothing.
 rule all:
     input:
-        expand("results/typing/{sample}/presence.tsv", sample=SAMPLES),
+        "results/groups/plan.tsv",

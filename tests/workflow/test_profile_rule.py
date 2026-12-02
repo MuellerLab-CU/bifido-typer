@@ -2,6 +2,7 @@
 
 import os
 import re
+import time
 
 from conftest import pair
 from test_map_rule import dry_run, project
@@ -17,12 +18,19 @@ def jobs(out):
     }
 
 
+# When finished() says a run ended: in the past, since a real run refuses an
+# input dated in the future (clock skew).
+FINISHED = int(time.time()) - 3600
+
+
 def two_samples(tmp_path, database, config_extra=""):
     reads = tmp_path / "reads"
     rows = []
     for name in ("p", "q"):
         r1, r2 = pair(reads, f"{name}_1.fastq.gz", f"{name}_2.fastq.gz")
         rows.append((name, "paired", r1, r2, ""))
+        for path in (r1, r2):  # older than anything finished() writes
+            os.utime(path, (FINISHED - 86_400, FINISHED - 86_400))
     return project(tmp_path, database, rows, config_extra)
 
 
@@ -42,7 +50,7 @@ def finished(folder, sample, *parts):
     for age, part in enumerate(reversed(parts)):
         for path in made[part]:
             target = folder / path.format(s=sample)
-            stamp = 2_000_000_000 - age * 60
+            stamp = FINISHED - age * 60
             os.utime(target, (stamp, stamp))
             if part == "profile":
                 os.utime(target.parent, (stamp, stamp))
@@ -55,6 +63,7 @@ def test_each_sample_is_profiled_and_checked(tmp_path, database):
         "map": 2,
         "zipstrain_profile": 2,
         "presence": 2,
+        "group_plan": 1,
         "all": 1,
     }
     assert "output: results/profile/p" in result.stdout
@@ -105,6 +114,7 @@ def test_a_finished_sample_is_not_run_again(tmp_path, database):
         "map": 1,
         "zipstrain_profile": 1,
         "presence": 1,
+        "group_plan": 1,
         "all": 1,
     }
     assert "wildcards: sample=p" not in result.stdout
@@ -117,7 +127,12 @@ def test_a_sample_that_failed_in_profiling_is_not_mapped_again(tmp_path, databas
     finished(folder, "q", "map", "profile", "presence")
     result = dry_run(folder)
     assert result.returncode == 0, result.stdout
-    assert jobs(result.stdout) == {"zipstrain_profile": 1, "presence": 1, "all": 1}
+    assert jobs(result.stdout) == {
+        "zipstrain_profile": 1,
+        "presence": 1,
+        "group_plan": 1,
+        "all": 1,
+    }
     assert "wildcards: sample=q" not in result.stdout
 
 
@@ -129,6 +144,7 @@ def test_a_sample_whose_mapping_failed_is_the_only_one_mapped(tmp_path, database
         "map": 1,
         "zipstrain_profile": 1,
         "presence": 1,
+        "group_plan": 1,
         "all": 1,
     }
     assert "wildcards: sample=q" not in result.stdout

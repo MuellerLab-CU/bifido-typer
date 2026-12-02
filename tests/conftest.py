@@ -166,3 +166,18 @@ def fastq(path, n=5, ids=None, quality=MODERN, mate=1, start=0):
 def pair(folder, r1, r2, **options):
     """R1 and R2 files with the same read IDs."""
     return fastq(folder / r1, mate=1, **options), fastq(folder / r2, mate=2, **options)
+
+
+# ---------------------------------------------------------------- presence.tsv
+
+
+def presence_file(folder, sample, *genomes):
+    """A sample's presence.tsv listing these genomes as present."""
+    from bifido_typer.stages.grouping import PRESENCE_HEADER
+
+    path = folder / sample / "presence.tsv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    filler = "\t".join(["1.0"] * (len(PRESENCE_HEADER) - 3))
+    rows = "".join(f"{sample}\t{g}\t{filler}\tpresent\n" for g in genomes)
+    path.write_text("\t".join(PRESENCE_HEADER) + "\n" + rows)
+    return path
