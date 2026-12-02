@@ -4,6 +4,7 @@
 
 from pathlib import Path
 
+from bifido_typer.database.groups import read_groups
 from bifido_typer.database.layout import open_layout
 from bifido_typer.database.manifest import read_manifest
 from bifido_typer.project.samplesheet import read_samplesheet
@@ -17,6 +18,8 @@ MANIFEST = read_manifest(DB.manifest)
 MAPPING = mapping_settings(DB, MANIFEST)
 PROFILING = profile_settings(DB, MANIFEST)
 QUALITY = quality_flag(config["quality_encoding"])
+# The species groups: fixed by the database, so known before any job runs.
+GROUPS = read_groups(DB.tables / "species_groups.tsv")
 
 # Absent in configs written before they existed. Deleting a BAM can cost a
 # remap, never change a result, so false is safe there. A profile is what the
