@@ -8,6 +8,11 @@ from bifido_typer.database.groups import read_groups
 from bifido_typer.database.layout import open_layout
 from bifido_typer.database.manifest import read_manifest
 from bifido_typer.project.samplesheet import read_samplesheet
+from bifido_typer.stages.comparing import (
+    check_sample_names,
+    compare_settings,
+    workdir_setting,
+)
 from bifido_typer.stages.mapping import mapping_settings, quality_flag
 from bifido_typer.stages.options import keep_setting
 from bifido_typer.stages.profiling import profile_settings
@@ -20,6 +25,11 @@ PROFILING = profile_settings(DB, MANIFEST)
 QUALITY = quality_flag(config["quality_encoding"])
 # The species groups: fixed by the database, so known before any job runs.
 GROUPS = read_groups(DB.tables / "species_groups.tsv")
+GROUP_BY_ID = {group.group_id: group for group in GROUPS}
+# A database this version cannot compare for stops here too.
+COMPARE = compare_settings(MANIFEST)
+# Where a comparison works on its copy of a store: (environment variable, path).
+COMPARE_WORKDIR = workdir_setting(config.get("compare_workdir", ""))
 
 # Absent in configs written before they existed. Deleting a BAM can cost a
 # remap, never change a result, so false is safe there. A profile is what the
@@ -31,6 +41,7 @@ KEEP_PROFILES = keep_setting("keep_profiles", config.get("keep_profiles", True))
 SAMPLES = {
     s.sample: s for s in read_samplesheet(Path(config["samples"]), check_reads=False)
 }
+check_sample_names(SAMPLES, GROUPS)
 
 
 def bam_output(path):

@@ -119,7 +119,9 @@ def test_templates_ship_with_the_package(name):
 def test_texts_are_valid_yaml_with_nothing_left_to_fill_in(database):
     info = find_database(database).info
     for text in (config_text(info), local_text(), slurm_text()):
-        assert "$" not in text
+        # The templates' own placeholders are lowercase ($db, $cores); an
+        # uppercase one is an environment variable named in a comment.
+        assert not re.search(r"\$\{?[a-z_]", text), text
         assert isinstance(yaml.safe_load(text), dict)
 
 
@@ -132,6 +134,7 @@ def test_config_holds_the_database_the_sheet_and_the_quality(database):
         "quality_encoding": "phred33",
         "keep_bams": True,
         "keep_profiles": True,
+        "compare_workdir": "",
     }
     # The numbers a chunk size is chosen from; the placeholder stores are 4
     # files of 12 bytes each, so the sum rounds to 0 MB.
@@ -208,10 +211,17 @@ def test_slurm_leaves_the_partition_to_the_user():
         "latency-wait": 60,
         "max-jobs-per-second": 5,
         "printshellcmds": True,
-        "set-threads": {"map": 16, "zipstrain_profile": 8},
+        "set-threads": {
+            "map": 16,
+            "zipstrain_profile": 8,
+            "compare_store": 4,
+            "compare_table": 2,
+        },
         "set-resources": {
             "map": {"mem_mb": 6144, "runtime": 360},
             "zipstrain_profile": {"mem_mb": 16384, "runtime": 360},
+            "compare_store": {"mem_mb": 16384, "runtime": 120},
+            "compare_table": {"mem_mb": 8192, "runtime": 60},
         },
     }
     assert 'sinfo -o "%P %l %m %c"' in text

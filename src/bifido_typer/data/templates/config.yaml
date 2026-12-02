@@ -21,3 +21,10 @@ keep_bams: true
 # compared. false deletes them, which saves space (tens of MB a sample);
 # comparing again then means profiling again, and mapping too without the BAMs.
 keep_profiles: true
+
+# Where each comparison works on its private copy of a species store (up to
+# about 1 GB, deleted when the job ends). "" works inside the project, on any
+# computer. On a cluster a node's own disk is much faster: "$$SLURM_SCRATCH"
+# (Slurm), "$$TMPDIR", or a folder. A variable is read on the node that runs the
+# job. Changing this never makes a group run again.
+compare_workdir: ""
