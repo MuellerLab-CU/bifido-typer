@@ -18,6 +18,7 @@ dependencies = [
     "click>=8.2",
     "zstandard>=0.22",    # python 3.12 cannot read .tar.zst by itself
     "pyarrow>=14",        # presence: reads zipstrain's parquets and their footers
+    "scipy>=1.10",        # report: connected components, for the strain clusters
 ]
 
 [project.optional-dependencies]

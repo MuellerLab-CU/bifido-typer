@@ -10,7 +10,6 @@ from bifido_typer.stages.reporting import (
     Genome,
     Thresholds,
     hits_of,
-    matrix_of,
     read_genome_meta,
     report_folder,
     sample_summary_of,
@@ -242,33 +241,6 @@ def test_best_runner_up_and_margin():
     assert row["margin"] == pytest.approx(0.04)
 
 
-# ---------------------------------------------- the identical-hit matrix
-
-
-def test_the_matrix_holds_the_sample_and_the_hits_among_themselves():
-    found = hits(
-        plan(("s", "X")),
-        [comparison("s", "X", "x1", 100.0), comparison("s", "X", "x2", 99.9999)],
-    )
-    within = {
-        "X": [
-            {"sample_1": "x1", "sample_2": "x2", "genome_ani": 99.9998,
-             "total_positions": 2_000_000},
-        ]
-    }  # fmt: skip
-    rows = matrix_of(found, within, GROUPS)
-    assert [(r["a"], r["b"], r["a_kind"], r["b_kind"]) for r in rows] == [
-        ("s", "G1", "sample", "member"),
-        ("s", "G2", "sample", "member"),
-        ("G1", "G2", "member", "member"),
-    ]
-
-
-def test_one_identical_hit_needs_no_matrix():
-    found = hits(plan(("s", "X")), [comparison("s", "X", "x2", 100.0)])
-    assert matrix_of(found, {"X": []}, GROUPS) == []
-
-
 # ------------------------------------------------------ the sample summary
 
 
@@ -290,3 +262,235 @@ def test_a_samples_groups_are_counted_by_status():
     assert (row[CALLED], row[NOT_CALLED], row["groups"]) == (1, 1, 2)
     assert row["references_present"] == "refDecoy;refX;refY"
     assert row["called_strains"] == "Species X: S-2"
+
+
+# ------------------------------------------------------------- clusters
+
+from bifido_typer.stages.reporting import (  # noqa: E402
+    clusters_of,
+    database_pairs,
+    link,
+    matrix_of,
+)
+
+# Group Z: five single-mapped members Z1..Z5, for clusters.
+Z = Group("Z", "refZ", "Species Z", 5, True, tuple(f"z{i}" for i in range(1, 6)),
+          tuple(f"Z{i}" for i in range(1, 6)))  # fmt: skip
+ZGENOMES = {
+    f"Z{i}": Genome(f"Z{i}", "Species Z", f"S-Z{i}", ("refZ",)) for i in range(1, 6)
+}
+ALL_GROUPS = {**GROUPS, "Z": Z}
+ALL_GENOMES = {**GENOMES, **ZGENOMES}
+
+
+def within(group, *pairs, complete=True):
+    """within_group rows: (member a, member b, popANI[, positions]).
+
+    Every other pair of the group's members is filled in at 99.9, as in a real
+    store, which holds every pair; complete=False leaves them out.
+    """
+    given = {frozenset((a, b)): (a, b, ani, *rest) for a, b, ani, *rest in pairs}
+    names = ALL_GROUPS[group].member_samples if group in ALL_GROUPS else ()
+    if complete:
+        for i, a in enumerate(names):
+            for b in names[i + 1 :]:
+                given.setdefault(frozenset((a, b)), (a, b, 99.9))
+    return {
+        group: [
+            {"sample_1": a, "sample_2": b, "genome_ani": ani,
+             "total_positions": rest[0] if rest else 2_000_000}
+            for a, b, ani, *rest in given.values()
+        ]
+    }  # fmt: skip
+
+
+def z_hits(sample, called, others=()):
+    """Hits of a sample in Z: `called` at 100.0, `others` at 99.9."""
+
+    def row(member, ani):
+        return {
+            "group_id": "Z",
+            "sample": sample,
+            "member": member,
+            "genome": "refZ",
+            "total_positions": 1_000_000,
+            "share_allele_pos": 1_000_000,
+            "genome_ani": ani,
+            "max_identical_stretch": 10,
+        }
+
+    rows = [row(m, 100.0) for m in called] + [row(m, 99.9) for m in others]
+    by_group = {"Z": rows}
+    the_plan = [
+        {"group_id": "Z", "species": "Species Z", "reference": "refZ",
+         "has_store": "True", "sample": sample}
+    ]  # fmt: skip
+    return hits_of(the_plan, by_group, ALL_GROUPS, ALL_GENOMES, SETTINGS)
+
+
+def groups_of():
+    found = {}
+    for group in ALL_GROUPS.values():
+        for accession in group.members:
+            found.setdefault(accession, set()).add(group.group_id)
+    return found
+
+
+def test_a_link_needs_popani_and_positions():
+    pairs = database_pairs(
+        within(
+            "Z", ("z1", "z2", 100.0), ("z1", "z3", 100.0, 400_000), ("z2", "z3", 99.99)
+        ),
+        ALL_GROUPS,
+    )
+    assert link("Z1", "Z2", groups_of(), pairs, SETTINGS).linked
+    assert not link(
+        "Z1", "Z3", groups_of(), pairs, SETTINGS
+    ).linked  # too few positions
+    assert not link("Z2", "Z3", groups_of(), pairs, SETTINGS).linked
+
+
+def test_a_member_pair_missing_from_the_database_is_an_error():
+    # Every store holds every member pair, so a missing one is a broken database,
+    # never a gap to be counted in a cluster.
+    pairs = database_pairs(within("Z", ("z1", "z2", 100.0), complete=False), ALL_GROUPS)
+    with pytest.raises(TableError, match="Z has no popANI for Z1 and Z4"):
+        link("Z1", "Z4", groups_of(), pairs, SETTINGS)
+
+
+def test_a_double_mappers_link_needs_every_group_both_are_in():
+    # G1 is in X and Y; so is nobody else here, so test G1 with itself in two
+    # groups through a second double-mapper.
+    groups = {
+        "X": Group("X", "refX", "X", 2, True, ("x1", "x4"), ("G1", "G4")),
+        "Y": Group("Y", "refY", "Y", 2, True, ("y1", "y4"), ("G1", "G4")),
+    }
+    found = {"G1": {"X", "Y"}, "G4": {"X", "Y"}}
+    pairs = database_pairs(
+        {
+            **within("X", ("x1", "x4", 100.0), complete=False),
+            **within("Y", ("y1", "y4", 99.99), complete=False),
+        },
+        groups,
+    )
+    one_side = link("G1", "G4", found, pairs, SETTINGS)
+    assert (one_side.linked, one_side.popani) == (False, 99.99)
+
+
+def test_a_chain_is_one_cluster_and_says_it_chained():
+    # Z1-Z2 and Z2-Z3 linked, Z1-Z3 not: single linkage joins all three.
+    pairs = database_pairs(
+        within("Z", ("z1", "z2", 100.0), ("z2", "z3", 100.0), ("z1", "z3", 99.99)),
+        ALL_GROUPS,
+    )
+    rows, cluster_of = clusters_of(
+        z_hits("s", ["z1", "z2", "z3"]), ALL_GROUPS, ALL_GENOMES, pairs, SETTINGS
+    )
+    [row] = rows
+    assert (row["cluster_id"], row["n_members"], row["members"]) == (
+        "Z1",
+        3,
+        "Z1;Z2;Z3",
+    )
+    assert row["all_pairs_identical"] is False
+    assert row["n_pairs_not_identical"] == 1
+    assert row["pair_lowest_popani"] == "Z1;Z3"
+    assert row["lowest_pairwise_popani"] == "99.990000"
+    assert cluster_of[("s", "Z3")] == "Z1"
+
+
+def test_unlinked_genomes_are_separate_clusters_ranked_by_popani():
+    pairs = database_pairs(
+        within("Z", ("z1", "z2", 99.9), ("z3", "z4", 100.0)), ALL_GROUPS
+    )
+    hits = z_hits("s", ["z1", "z3", "z4"])
+    hits = [dict(h, genome_ani=99.9995) if h["accession"] == "Z1" else h for h in hits]
+    rows, _ = clusters_of(hits, ALL_GROUPS, ALL_GENOMES, pairs, SETTINGS)
+    assert [(r["cluster_rank"], r["cluster_id"], r["n_members"]) for r in rows] == [
+        (1, "Z3", 2),
+        (2, "Z1", 1),
+    ]
+    assert all(r["all_pairs_identical"] for r in rows)
+
+
+def test_a_twin_not_called_is_named_with_the_samples_popani():
+    # Z4 is the same genome as Z1 in the database, but the sample is not.
+    pairs = database_pairs(within("Z", ("z1", "z4", 100.0)), ALL_GROUPS)
+    rows, cluster_of = clusters_of(
+        z_hits("s", ["z1"], others=["z4"]), ALL_GROUPS, ALL_GENOMES, pairs, SETTINGS
+    )
+    [row] = rows
+    assert (row["n_members"], row["n_linked_not_called"]) == (1, 1)
+    assert row["linked_not_called"] == "Z4 S-Z4 (99.900000)"
+    assert ("s", "Z4") not in cluster_of  # a twin is named, never a member
+
+
+def test_clusters_are_the_same_whatever_order_the_hits_come_in():
+    pairs = database_pairs(
+        within("Z", ("z1", "z2", 100.0), ("z3", "z4", 100.0)), ALL_GROUPS
+    )
+    hits = z_hits("s", ["z1", "z2", "z3", "z4"])
+    first, _ = clusters_of(hits, ALL_GROUPS, ALL_GENOMES, pairs, SETTINGS)
+    again, _ = clusters_of(hits[::-1], ALL_GROUPS, ALL_GENOMES, pairs, SETTINGS)
+    assert first == again
+    assert [r["cluster_id"] for r in first] == ["Z1", "Z3"]  # ties: by id
+
+
+def test_the_matrix_holds_called_genomes_their_twins_and_the_edges():
+    pairs = database_pairs(
+        within("Z", ("z1", "z2", 100.0), ("z1", "z4", 100.0), ("z2", "z4", 99.99)),
+        ALL_GROUPS,
+    )
+    rows = matrix_of(
+        z_hits("s", ["z1", "z2"], others=["z4"]), ALL_GROUPS, pairs, SETTINGS
+    )
+    members = [
+        (r["a"], r["b"], r["b_called"], r["edge"])
+        for r in rows
+        if r["a_kind"] == "member"
+    ]
+    assert members == [
+        ("Z1", "Z2", True, True),
+        ("Z1", "Z4", False, True),
+        ("Z2", "Z4", False, False),
+    ]
+    samples = [(r["b"], r["b_called"]) for r in rows if r["a_kind"] == "sample"]
+    assert samples == [("Z1", True), ("Z2", True), ("Z4", False)]
+
+
+def test_our_clusters_are_single_linkage_as_scipy_computes_it():
+    # The same answer as scipy's own single linkage, cut at the threshold, on
+    # random tables: the clustering is the textbook method, nothing of ours.
+    import random
+
+    from scipy.cluster.hierarchy import fcluster, linkage
+    from scipy.spatial.distance import squareform
+
+    rng = random.Random(7)
+    names = [f"z{i}" for i in range(1, 6)]
+    for _ in range(200):
+        values = {
+            (a, b): rng.choice([100.0, 99.9999, 99.9995, 99.998, 99.99, 99.9])
+            for i, a in enumerate(names)
+            for b in names[i + 1 :]
+        }
+        pairs = database_pairs(
+            within("Z", *[(a, b, v) for (a, b), v in values.items()]), ALL_GROUPS
+        )
+        ours, _ = clusters_of(
+            z_hits("s", names), ALL_GROUPS, ALL_GENOMES, pairs, SETTINGS
+        )
+        ours = sorted(sorted(r["members"].split(";")) for r in ours)
+        # Distances as 100 - popANI, cut halfway between the two values that
+        # straddle the threshold, so floating point cannot decide the answer.
+        matrix = [[0.0] * 5 for _ in range(5)]
+        for (a, b), v in values.items():
+            i, j = names.index(a), names.index(b)
+            matrix[i][j] = matrix[j][i] = 100.0 - v
+        labels = fcluster(
+            linkage(squareform(matrix), "single"), t=0.0015, criterion="distance"
+        )
+        theirs = {}
+        for name, label in zip(names, labels, strict=True):
+            theirs.setdefault(label, []).append(name.upper())
+        assert ours == sorted(sorted(m) for m in theirs.values())
