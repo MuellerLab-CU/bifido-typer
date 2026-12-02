@@ -35,6 +35,11 @@ Repository = "https://github.com/MuellerLab-CU/bifido-typer"
 [tool.hatch.build.targets.wheel]
 packages = ["src/bifido_typer"]
 
+# The workflow travels inside the package, so that `bifido-typer run` finds it
+# after a plain install. An editable install links to the repository instead.
+[tool.hatch.build.targets.wheel.force-include]
+"workflow" = "bifido_typer/workflow"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--strict-markers --strict-config"

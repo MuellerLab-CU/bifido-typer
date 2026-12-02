@@ -1,5 +1,8 @@
 """Command line interface: parse arguments, call the library, print the result."""
 
+import shlex
+import shutil
+import subprocess
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -15,6 +18,7 @@ from bifido_typer.database.registry import load_registry, resolve
 from bifido_typer.database.verify import CHECKS, CHECKSUMS, CONTENTS, verify
 from bifido_typer.errors import BifidoTyperError
 from bifido_typer.project.init import init_project, report
+from bifido_typer.project.run import snakemake_command
 
 
 def _installed_zipstrain() -> str:
@@ -269,3 +273,60 @@ def init(
             progress=_show_reading,
         )
     report(project, _say)
+
+
+@main.command(
+    # Every option run does not know is Snakemake's, passed on as typed: no "--"
+    # needed, and nothing Snakemake can do is lost by going through run.
+    context_settings={"ignore_unknown_options": True},
+)
+@click.argument(
+    "project",
+    required=False,
+    metavar="PROJECT",  # required; see the message below
+    type=click.Path(file_okay=False, path_type=Path),
+)
+@click.option(
+    "--profile",
+    help="How to run: local (this computer), slurm (cluster jobs), or a profile "
+    "folder. Default local, except where sbatch exists: there it must be chosen.",
+)
+@click.option(
+    "--configfile",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="Another config file instead of PROJECT/config/config.yaml.",
+)
+@click.argument(
+    "snakemake_args", nargs=-1, type=click.UNPROCESSED, metavar="[SNAKEMAKE OPTIONS]"
+)
+@click.pass_context
+def run(
+    ctx: click.Context,
+    project: Path | None,
+    profile: str | None,
+    configfile: Path | None,
+    snakemake_args: tuple[str, ...],
+) -> None:
+    """Run the workflow on the project in PROJECT.
+
+    Any other option goes to Snakemake as typed, for example --dry-run,
+    --forcerun report, --jobs 50, --unlock, or a file to make
+    (see snakemake --help). The command is printed before it starts.
+    """
+    if project is None or str(project).startswith("-"):
+        raise click.UsageError(
+            "give the project folder first, e.g. "
+            "`bifido-typer run my-project --profile slurm`"
+        )
+    passed = [arg for arg in snakemake_args if arg != "--"]
+    with _reported():
+        command = snakemake_command(
+            project,
+            profile,
+            configfile,
+            passed,
+            shutil.which("sbatch"),
+            shutil.which("conda"),
+        )
+    _say("running: " + shlex.join(command))
+    ctx.exit(subprocess.run(command).returncode)
