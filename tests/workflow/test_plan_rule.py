@@ -38,7 +38,9 @@ def test_the_plan_is_made_from_every_samples_presence(tmp_path, database):
     ):
         os.utime(path, (FINISHED, FINISHED))  # as finished() left them
     planned = dry_run(folder)
-    assert jobs(planned.stdout) == {"group_plan": 1, "all": 1}, planned.stdout
+    assert jobs(planned.stdout) == {"group_plan": 1, "report": 1, "all": 1}, (
+        planned.stdout
+    )
     result = run_plan(folder)
     assert result.returncode == 0, result.stdout
     assert "group_plan" in result.stdout

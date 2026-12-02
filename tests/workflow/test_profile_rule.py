@@ -45,7 +45,13 @@ def finished(folder, sample, *parts):
         for path in made[part]:
             target = folder / path.format(s=sample)
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text("done\n")
+            if part == "profile":  # read by the report: a real one
+                target.write_text(
+                    f"key\tvalue\nsample\t{sample}\nzipstrain_version\t2.0.0\n"
+                    "mapped_reads\t100\noutcome\tprofiled\n"
+                )
+            else:
+                target.write_text("done\n")
     # Each step's outputs later than the last's, as a real run leaves them.
     for age, part in enumerate(reversed(parts)):
         for path in made[part]:
@@ -64,6 +70,7 @@ def test_each_sample_is_profiled_and_checked(tmp_path, database):
         "zipstrain_profile": 2,
         "presence": 2,
         "group_plan": 1,
+        "report": 1,
         "all": 1,
     }
     assert "output: results/profile/p" in result.stdout
@@ -115,6 +122,7 @@ def test_a_finished_sample_is_not_run_again(tmp_path, database):
         "zipstrain_profile": 1,
         "presence": 1,
         "group_plan": 1,
+        "report": 1,
         "all": 1,
     }
     assert "wildcards: sample=p" not in result.stdout
@@ -131,6 +139,7 @@ def test_a_sample_that_failed_in_profiling_is_not_mapped_again(tmp_path, databas
         "zipstrain_profile": 1,
         "presence": 1,
         "group_plan": 1,
+        "report": 1,
         "all": 1,
     }
     assert "wildcards: sample=q" not in result.stdout
@@ -145,6 +154,7 @@ def test_a_sample_whose_mapping_failed_is_the_only_one_mapped(tmp_path, database
         "zipstrain_profile": 1,
         "presence": 1,
         "group_plan": 1,
+        "report": 1,
         "all": 1,
     }
     assert "wildcards: sample=q" not in result.stdout

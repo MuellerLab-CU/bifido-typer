@@ -13,6 +13,7 @@ _COLUMNS = (
     "ref_species",
     "n_members",
     "has_store",
+    "members",
     "member_samples",
 )
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -28,6 +29,9 @@ class Group:
     n_members: int
     has_store: bool
     member_samples: tuple[str, ...]
+    # The same genomes by accession, in the same order: what names, strains and
+    # presence signatures are keyed by (tables/typing_genome_meta.tsv).
+    members: tuple[str, ...]
 
 
 def read_groups(path: Path) -> list[Group]:
@@ -48,6 +52,14 @@ def read_groups(path: Path) -> list[Group]:
             raise TableError(f"{where}: reference is {row['reference']!r}")
         if not re.fullmatch(r"[0-9]+", row["n_members"]):
             raise TableError(f"{where}: n_members is {row['n_members']!r}")
+        samples = tuple(m for m in row["member_samples"].split(";") if m)
+        members = tuple(m for m in row["members"].split(";") if m)
+        # Paired by position: one list in another order, or one short, would
+        # give every hit another genome's name.
+        if len(members) != len(samples):
+            raise TableError(
+                f"{where}: {len(members)} members but {len(samples)} member_samples"
+            )
         groups.append(
             Group(
                 group_id=row["group_id"],
@@ -55,7 +67,8 @@ def read_groups(path: Path) -> list[Group]:
                 species=row["ref_species"],
                 n_members=int(row["n_members"]),
                 has_store=row["has_store"] == "True",
-                member_samples=tuple(m for m in row["member_samples"].split(";") if m),
+                member_samples=samples,
+                members=members,
             )
         )
     return groups

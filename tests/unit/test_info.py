@@ -68,3 +68,18 @@ def test_a_reference_that_is_not_an_accession_is_refused(database):
     path.write_text(path.read_text().replace("\trefB\t", "\t../refB\t"))
     with pytest.raises(TableError, match="group 'B': reference is '../refB'"):
         read_groups(path)
+
+
+def test_members_are_paired_with_their_samples(database):
+    groups = {
+        g.group_id: g for g in read_groups(database / "tables" / "species_groups.tsv")
+    }
+    assert groups["B"].members == ("GCF_B0.1", "GCF_B1.1")
+    assert groups["B"].member_samples == ("B0__s1__d100", "B1__s1__d100")
+
+
+def test_members_and_member_samples_must_be_as_many(database):
+    path = database / "tables" / "species_groups.tsv"
+    path.write_text(path.read_text().replace("GCF_B0.1;GCF_B1.1", "GCF_B0.1"))
+    with pytest.raises(TableError, match="1 members but 2 member_samples"):
+        read_groups(path)

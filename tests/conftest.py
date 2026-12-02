@@ -39,6 +39,33 @@ def samples(gid):
     return [f"{gid}{i}__s1__d100" for i in range(GROUPS[gid][1])]
 
 
+def within_group(path, gid, ani=99.0):
+    """The build's member-vs-member table: every pair of the group, at one ani."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    names = samples(gid)
+    rows = [
+        {
+            "sample_1": one,
+            "sample_2": two,
+            "genome": f"ref{gid}",
+            "total_positions": 1_000_000,
+            "share_allele_pos": 990_000,
+            "genome_ani": ani,
+            "max_identical_stretch": 100,
+        }
+        for i, one in enumerate(names)
+        for two in names[i + 1 :]
+    ]
+    pq.write_table(pa.Table.from_pylist(rows), path)
+
+
+def accessions(gid):
+    """The members' accessions, in the order of samples(gid)."""
+    return [f"GCF_{gid}{i}.1" for i in range(GROUPS[gid][1])]
+
+
 def tsv(*rows):
     return "".join("\t".join(str(cell) for cell in row) + "\n" for row in rows)
 
@@ -60,8 +87,25 @@ def database(tmp_path):
     ):
         (root / "assets" / name).write_text("placeholder\n")
     (root / "assets" / "profiling_contract.json").write_text(json.dumps(CONTRACT))
-    for name in ("typing_genome_meta.tsv", "double_mapping_report.tsv"):
-        (root / "tables" / name).write_text("placeholder\n")
+    (root / "tables" / "double_mapping_report.tsv").write_text("placeholder\n")
+    # Each genome named and present on its own group's reference only.
+    (root / "tables" / "typing_genome_meta.tsv").write_text(
+        tsv(
+            (
+                "assembly_accession",
+                "species_subsp",
+                "strain_name",
+                "strain_name_source",
+                "present_references",
+                "n_present",
+            ),
+            *[
+                (acc, f"Species {gid}", f"strain-{acc}", "strain", f"ref{gid}", 1)
+                for gid in GROUPS
+                for acc in accessions(gid)
+            ],
+        )
+    )
 
     for gid, (has_store, _) in GROUPS.items():
         if has_store:
@@ -70,9 +114,9 @@ def database(tmp_path):
                 "matrix_db.h5",
                 "matrix_compare.duckdb",
                 "reference_cleaned.stb",
-                "within_group.parquet",
             ):
                 (root / "stores" / gid / name).write_text("placeholder\n")
+            within_group(root / "stores" / gid / "within_group.parquet", gid)
 
     (root / "tables" / "species_groups.tsv").write_text(
         tsv(
@@ -82,10 +126,19 @@ def database(tmp_path):
                 "ref_species",
                 "n_members",
                 "has_store",
+                "members",
                 "member_samples",
             ),
             *[
-                (gid, f"ref{gid}", f"Species {gid}", n, store, ";".join(samples(gid)))
+                (
+                    gid,
+                    f"ref{gid}",
+                    f"Species {gid}",
+                    n,
+                    store,
+                    ";".join(accessions(gid)),
+                    ";".join(samples(gid)),
+                )
                 for gid, (store, n) in GROUPS.items()
             ],
         )

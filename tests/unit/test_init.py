@@ -135,6 +135,8 @@ def test_config_holds_the_database_the_sheet_and_the_quality(database):
         "keep_bams": True,
         "keep_profiles": True,
         "compare_workdir": "",
+        "popani": 99.999,
+        "min_positions": 500000,
     }
     # The numbers a chunk size is chosen from; the placeholder stores are 4
     # files of 12 bytes each, so the sum rounds to 0 MB.
