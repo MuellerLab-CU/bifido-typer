@@ -64,6 +64,15 @@ def profile_folder(project: Path, profile: str) -> Path:
     return folder.resolve()
 
 
+def uses_conda(profile: Path) -> bool:
+    """Whether the profile builds the tools' environment with conda."""
+    text = (profile / "config.yaml").read_text()
+    found = re.search(
+        r"^software-deployment-method:[ \t]*(.*(?:\n[ \t]+-.*)*)", text, re.MULTILINE
+    )
+    return found is not None and re.search(r"\bconda\b", found.group(1)) is not None
+
+
 def uses_slurm(profile: Path) -> bool:
     text = (profile / "config.yaml").read_text()
     return re.search(r"^executor:\s*slurm\s*$", text, re.MULTILINE) is not None
@@ -75,6 +84,7 @@ def snakemake_command(
     configfile: Path | None,
     passed: list[str],
     sbatch: str | None,
+    conda: str | None = None,
 ) -> list[str]:
     """The command run will start, or ProjectError saying what is wrong."""
     project = project.expanduser()
@@ -93,6 +103,14 @@ def snakemake_command(
             f"--profile or --configfile, or run snakemake directly"
         )
     folder = profile_folder(project, choose_profile(profile, sbatch))
+    # Snakemake asks conda for its details even in a dry run, and its own error
+    # (exit status 127 from "conda info") does not say what to do.
+    if uses_conda(folder) and not conda:
+        raise ProjectError(
+            f"the profile {folder} builds the tools' environment with conda, but "
+            f"conda is not on your PATH; install conda (for example Miniforge) or "
+            f"make it available, then run again"
+        )
     if importlib.util.find_spec("snakemake") is None:
         raise ProjectError("snakemake is not installed in this environment")
     if (

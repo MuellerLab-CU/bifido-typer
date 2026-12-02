@@ -30,8 +30,8 @@ def project(tmp_path, database):
     return folder
 
 
-def invoke(monkeypatch, *args, sbatch=None, code=0):
-    """run, with Snakemake replaced by a recorder and sbatch present or not."""
+def invoke(monkeypatch, *args, sbatch=None, conda="/usr/bin/conda", code=0):
+    """run, with Snakemake replaced by a recorder; sbatch and conda as given."""
     started = []
 
     class Done:
@@ -41,7 +41,8 @@ def invoke(monkeypatch, *args, sbatch=None, code=0):
         started.append(command)
         return Done()
 
-    monkeypatch.setattr(cli.shutil, "which", lambda name: sbatch)
+    found = {"sbatch": sbatch, "conda": conda}
+    monkeypatch.setattr(cli.shutil, "which", lambda name: found.get(name))
     monkeypatch.setattr(cli.subprocess, "run", record)
     result = CliRunner().invoke(cli.main, ["run", *map(str, args)])
     return result, started[0] if started else None
@@ -166,7 +167,14 @@ def test_another_config_file(monkeypatch, project, tmp_path):
 
 
 def test_a_real_dry_run(monkeypatch, project):
-    # Snakemake itself, planning the whole workflow for the project.
+    # Snakemake itself, planning the whole workflow for the project. Without
+    # the profile's conda line: with it Snakemake asks conda for its details
+    # even in a dry run, and CI has no conda. What is tested is that run starts
+    # Snakemake on the project, not conda.
+    profile = project / "profiles" / "local" / "config.yaml"
+    text = profile.read_text()
+    assert "software-deployment-method: conda\n" in text
+    profile.write_text(text.replace("software-deployment-method: conda\n", ""))
     monkeypatch.setattr(cli.shutil, "which", lambda name: None)
     result = CliRunner().invoke(cli.main, ["run", str(project), "--dry-run"])
     assert result.exit_code == 0, result.output
@@ -182,3 +190,37 @@ def test_the_workflow_is_found_with_its_rules():
     package = Path(bifido_typer.__file__).parent
     if "site-packages" in str(package):
         assert found.is_relative_to(package)
+
+
+def test_a_conda_profile_without_conda_says_what_to_do(monkeypatch, project):
+    result, command = invoke(monkeypatch, project, conda=None)
+    assert result.exit_code == 1
+    assert "builds the tools' environment with conda" in result.output
+    assert "conda is not on your PATH" in result.output
+    assert command is None
+
+
+def test_a_profile_without_conda_needs_none(monkeypatch, project, tmp_path):
+    own = tmp_path / "no-conda"
+    own.mkdir()
+    (own / "config.yaml").write_text("cores: 2\n")
+    result, command = invoke(monkeypatch, project, "--profile", own, conda=None)
+    assert result.exit_code == 0, result.output
+    assert command is not None
+
+
+@pytest.mark.parametrize(
+    "text, wanted",
+    [
+        ("software-deployment-method: conda\n", True),
+        ("software-deployment-method:\n  - conda\n  - apptainer\n", True),
+        ("software-deployment-method: apptainer\n", False),
+        ("cores: 2\n", False),
+        ("# software-deployment-method: conda\n", False),
+    ],
+)
+def test_which_profiles_use_conda(tmp_path, text, wanted):
+    from bifido_typer.project.run import uses_conda
+
+    (tmp_path / "config.yaml").write_text(text)
+    assert uses_conda(tmp_path) is wanted

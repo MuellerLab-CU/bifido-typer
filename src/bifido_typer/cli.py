@@ -321,7 +321,12 @@ def run(
     passed = [arg for arg in snakemake_args if arg != "--"]
     with _reported():
         command = snakemake_command(
-            project, profile, configfile, passed, shutil.which("sbatch")
+            project,
+            profile,
+            configfile,
+            passed,
+            shutil.which("sbatch"),
+            shutil.which("conda"),
         )
     _say("running: " + shlex.join(command))
     ctx.exit(subprocess.run(command).returncode)
