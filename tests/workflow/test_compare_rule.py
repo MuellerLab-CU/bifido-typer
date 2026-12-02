@@ -226,5 +226,8 @@ def test_both_routes_run_in_one_workflow(tmp_path, database):
     ]
     assert pq.read_table(report / "typing_hits.parquet").num_rows == 3 + 3 + 1
     assert "popani\t99.999" in (report / "provenance.tsv").read_text()
+    # Nothing was called, so no cluster: the table is there, header alone.
+    clusters = (report / "hit_clusters.tsv").read_text().splitlines()
+    assert clusters[0].startswith("sample\tsignature") and len(clusters) == 1
     sample_lines = (report / "sample_summary.tsv").read_text().splitlines()
     assert [line.split("\t")[0] for line in sample_lines[1:]] == ["p", "q"]

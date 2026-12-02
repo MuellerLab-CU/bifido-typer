@@ -34,6 +34,7 @@ rule report:
     output:
         summary="results/report/popani{popani}/minpos{minpos}/typing_summary.tsv",
         hits="results/report/popani{popani}/minpos{minpos}/typing_hits.parquet",
+        clusters="results/report/popani{popani}/minpos{minpos}/hit_clusters.tsv",
         matrix="results/report/popani{popani}/minpos{minpos}/identical_hit_matrix.tsv",
         samples="results/report/popani{popani}/minpos{minpos}/sample_summary.tsv",
         provenance="results/report/popani{popani}/minpos{minpos}/provenance.tsv",

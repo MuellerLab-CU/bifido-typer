@@ -86,6 +86,7 @@ HIT_COLUMNS = (
     "double_mapped",
     "counts",
     "not_counted_because",
+    "cluster_id",
 )
 MATRIX_COLUMNS = (
     "sample",
@@ -94,8 +95,28 @@ MATRIX_COLUMNS = (
     "b",
     "a_kind",
     "b_kind",
+    "a_called",
+    "b_called",
     "genome_ani",
     "total_positions",
+    "edge",
+)
+CLUSTER_COLUMNS = (
+    "sample",
+    "signature",
+    "species",
+    "cluster_id",
+    "cluster_rank",
+    "n_members",
+    "members",
+    "member_strains",
+    "best_popani",
+    "all_pairs_identical",
+    "lowest_pairwise_popani",
+    "n_pairs_not_identical",
+    "pair_lowest_popani",
+    "n_linked_not_called",
+    "linked_not_called",
 )
 SAMPLE_SUMMARY_COLUMNS = (
     "sample",
@@ -394,54 +415,274 @@ def summary_of(
     return rows
 
 
-def matrix_of(
-    hits: list[dict], within: dict[str, list[dict]], groups: dict[str, Group]
-) -> list[dict]:
-    """For each (sample, group) with 2+ identical hits: the distances among them.
+# ------------------------------------------------- clusters and the matrix
+#
+# "Which of a sample's called genomes are the same genome as each other?"
+# Answered from the database's own member-vs-member comparisons
+# (within_group.parquet, simulated 100x reads): no new comparison is run, and the
+# sample's distances, a different measurement, never decide who clusters with
+# whom.
+#
+# Two genomes are LINKED when, in every group both belong to, popANI >= popani
+# and positions >= min_positions: the call's own rule, so "identical" means one
+# thing throughout the report. Every member pair of a store is in its
+# within_group.parquet (all 19 stores of v1.0.2 checked, 2026-12-02), so a
+# missing pair is a broken database, and an error, never a gap in a cluster.
+#
+# Clusters are the connected components of the links among one sample's called
+# genomes of one presence signature: single linkage, which gives one answer
+# where "every pair identical" can give several overlapping ones. Its price is
+# chaining (A-B and B-C linked, A-C not), so each cluster says whether all its
+# pairs are identical. Other linkages are an open question
+# (.claude/open-questions.md).
 
-    The sample against each hit, and each hit against each other from the
-    database's own all-vs-all (within_group.parquet). Reported, not clustered:
-    single linkage would join A and C when A~B and B~C pass and A~C does not.
-    The halves are measured differently (simulated 100x reads for members, real
-    reads for the sample): compare within a half.
+
+@dataclass(frozen=True)
+class Link:
+    linked: bool
+    popani: float  # the lowest over the groups both genomes are in
+
+
+def database_pairs(
+    within: dict[str, list[dict]], groups: dict[str, Group]
+) -> dict[str, dict[frozenset[str], tuple[float | None, int]]]:
+    """Each group's member pairs by accession: (popANI, positions)."""
+    pairs = {}
+    for group_id, rows in within.items():
+        accession_of = dict(
+            zip(groups[group_id].member_samples, groups[group_id].members, strict=True)
+        )
+        found = {}
+        for row in rows:
+            key = frozenset(
+                (accession_of[row["sample_1"]], accession_of[row["sample_2"]])
+            )
+            found[key] = (row["genome_ani"], row["total_positions"] or 0)
+        pairs[group_id] = found
+    return pairs
+
+
+def link(
+    u: str,
+    v: str,
+    groups_of: dict[str, set[str]],
+    pairs: dict[str, dict[frozenset[str], tuple[float | None, int]]],
+    settings: Thresholds,
+) -> Link:
+    """Whether u and v are the same genome by the database's measurements."""
+    values = []
+    for group_id in sorted(groups_of[u] & groups_of[v]):
+        found = pairs.get(group_id, {}).get(frozenset((u, v)))
+        if found is None or found[0] is None:
+            raise TableError(
+                f"within_group.parquet of {group_id} has no popANI for {u} and "
+                f"{v}: the database is incomplete"
+            )
+        values.append(found)
+    linked = all(
+        ani >= settings.popani and positions >= settings.min_positions
+        for ani, positions in values
+    )
+    return Link(linked=linked, popani=min(ani for ani, _ in values))
+
+
+def _components(nodes: list[str], edges: list[tuple[int, int]]) -> list[list[str]]:
+    """Connected components, by scipy: single linkage over the links given."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    n = len(nodes)
+    rows = [a for a, _ in edges]
+    cols = [b for _, b in edges]
+    graph = coo_matrix(([1] * len(edges), (rows, cols)), shape=(n, n))
+    _, labels = connected_components(graph, directed=False)
+    found: dict[int, list[str]] = defaultdict(list)
+    for node, label in zip(nodes, labels, strict=True):
+        found[int(label)].append(node)
+    return [sorted(members) for members in found.values()]
+
+
+def _fmt(value: float | None) -> str:
+    return "NA" if value is None else f"{value:.6f}"
+
+
+def clusters_of(
+    hits: list[dict],
+    groups: dict[str, Group],
+    genomes: dict[str, Genome],
+    pairs: dict[str, dict[frozenset[str], tuple[float | None, int]]],
+    settings: Thresholds,
+) -> tuple[list[dict], dict[tuple[str, str], str]]:
+    """Each sample's clusters of called genomes, and each called genome's cluster.
+
+    cluster_id is the cluster's smallest accession: the same in every run and
+    wherever that cluster appears. cluster_rank orders a sample's clusters of
+    one signature by their best popANI, ties by cluster_id.
     """
-    by_pair: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    groups_of: dict[str, set[str]] = defaultdict(set)
+    for group in groups.values():
+        for accession in group.members:
+            groups_of[accession].add(group.group_id)
+    # A genome's popANI to the sample is its weakest leg: the call is an AND,
+    # and an AND over a threshold is decided by the minimum.
+    sample_popani: dict[tuple[str, str], float | None] = {}
+    called: dict[str, set[str]] = defaultdict(set)
     for hit in hits:
-        if hit["identical"]:
-            by_pair[(hit["sample"], hit["group_id"])].append(hit)
+        key = (hit["sample"], hit["accession"])
+        ani = hit["genome_ani"]
+        old = sample_popani.get(key, ani)
+        sample_popani[key] = None if ani is None or old is None else min(ani, old)
+        if hit["counts"]:
+            called[hit["sample"]].add(hit["accession"])
+    rows: list[dict] = []
+    cluster_of: dict[tuple[str, str], str] = {}
+    for sample in sorted(called):
+        by_signature: dict[tuple[str, ...], list[str]] = defaultdict(list)
+        for accession in sorted(called[sample]):
+            by_signature[genomes[accession].present_references].append(accession)
+        for signature, nodes in sorted(by_signature.items()):
+            index = {node: i for i, node in enumerate(nodes)}
+            edges = [
+                (index[u], index[v])
+                for i, u in enumerate(nodes)
+                for v in nodes[i + 1 :]
+                if link(u, v, groups_of, pairs, settings).linked
+            ]
+            found = []
+            for members in _components(nodes, edges):
+                inner = [
+                    (a, b, link(a, b, groups_of, pairs, settings))
+                    for i, a in enumerate(members)
+                    for b in members[i + 1 :]
+                ]
+                below = [(a, b, x.popani) for a, b, x in inner if not x.linked]
+                lowest = min(inner, key=lambda t: t[2].popani) if inner else None
+                # Database twins of the cluster the sample was NOT called for:
+                # the call cannot really tell them apart from the members.
+                twins = sorted(
+                    {
+                        v
+                        for u in members
+                        for group_id in groups_of[u]
+                        for v in groups[group_id].members
+                        if v not in called[sample]
+                        and link(u, v, groups_of, pairs, settings).linked
+                    }
+                )
+                best = max(
+                    (sample_popani[(sample, m)] or -1.0 for m in members), default=-1.0
+                )
+                found.append(
+                    {
+                        "sample": sample,
+                        "signature": ";".join(signature),
+                        "species": " + ".join(
+                            groups[g].species for g in sorted(groups_of[members[0]])
+                        ),
+                        "cluster_id": members[0],
+                        "n_members": len(members),
+                        "members": ";".join(members),
+                        "member_strains": ";".join(
+                            genomes[m].strain_name for m in members
+                        ),
+                        "best_popani": best,
+                        # Single linkage may join A and C through B alone.
+                        "all_pairs_identical": not below,
+                        "lowest_pairwise_popani": (
+                            _fmt(lowest[2].popani) if lowest else "NA"
+                        ),
+                        "n_pairs_not_identical": len(below),
+                        "pair_lowest_popani": (
+                            f"{lowest[0]};{lowest[1]}" if below else ""
+                        ),
+                        "n_linked_not_called": len(twins),
+                        "linked_not_called": ";".join(
+                            f"{v} {genomes[v].strain_name} "
+                            f"({_fmt(sample_popani.get((sample, v)))})"
+                            for v in twins
+                        ),
+                    }
+                )
+            found.sort(key=lambda r: (-r["best_popani"], r["cluster_id"]))
+            for rank, row in enumerate(found, start=1):
+                row["cluster_rank"] = rank
+                for member in row["members"].split(";"):
+                    cluster_of[(sample, member)] = row["cluster_id"]
+            rows.extend(found)
+    return rows, cluster_of
+
+
+def matrix_of(
+    hits: list[dict],
+    groups: dict[str, Group],
+    pairs: dict[str, dict[frozenset[str], tuple[float | None, int]]],
+    settings: Thresholds,
+) -> list[dict]:
+    """The evidence behind the clusters, per (sample, group).
+
+    Its genomes are the sample's called ones and their database twins (linked
+    but not called), whenever there are two or more: the sample against each,
+    then each against each other in this group, with `edge` saying whether that
+    pair is a link here. The two halves are measured differently (real reads for
+    the sample, simulated 100x reads among members): compare within a half.
+    """
+    groups_of: dict[str, set[str]] = defaultdict(set)
+    for group in groups.values():
+        for accession in group.members:
+            groups_of[accession].add(group.group_id)
+    by_pair: dict[tuple[str, str], dict[str, dict]] = defaultdict(dict)
+    for hit in hits:
+        by_pair[(hit["sample"], hit["group_id"])][hit["accession"]] = hit
     rows = []
     for (sample, group_id), mine in sorted(by_pair.items()):
-        if len(_distinct(mine, "accession")) < 2:
+        called = sorted(a for a, h in mine.items() if h["counts"])
+        if not called:
             continue
-        for hit in mine:
+        twins = {
+            v
+            for u in called
+            for v in groups[group_id].members
+            if v not in called and link(u, v, groups_of, pairs, settings).linked
+        }
+        nodes = sorted(set(called) | twins)
+        if len(nodes) < 2:
+            continue
+        for node in nodes:
+            hit = mine.get(node)
             rows.append(
                 {
                     "sample": sample,
                     "group_id": group_id,
                     "a": sample,
-                    "b": hit["accession"],
+                    "b": node,
                     "a_kind": "sample",
                     "b_kind": "member",
-                    "genome_ani": hit["genome_ani"],
-                    "total_positions": hit["total_positions"],
+                    "a_called": "NA",
+                    "b_called": node in called,
+                    "genome_ani": hit["genome_ani"] if hit else None,
+                    "total_positions": hit["total_positions"] if hit else None,
+                    "edge": "NA",
                 }
             )
-        accession_of = dict(
-            zip(groups[group_id].member_samples, groups[group_id].members, strict=True)
-        )
-        names = {hit["member"] for hit in mine}
-        for pair in within.get(group_id, []):
-            if pair["sample_1"] in names and pair["sample_2"] in names:
+        group_pairs = pairs.get(group_id, {})
+        for i, a in enumerate(nodes):
+            for b in nodes[i + 1 :]:
+                ani, positions = group_pairs.get(frozenset((a, b)), (None, None))
                 rows.append(
                     {
                         "sample": sample,
                         "group_id": group_id,
-                        "a": accession_of[pair["sample_1"]],
-                        "b": accession_of[pair["sample_2"]],
+                        "a": a,
+                        "b": b,
                         "a_kind": "member",
                         "b_kind": "member",
-                        "genome_ani": pair["genome_ani"],
-                        "total_positions": pair["total_positions"],
+                        "a_called": a in called,
+                        "b_called": b in called,
+                        "genome_ani": ani,
+                        "total_positions": positions,
+                        "edge": ani is not None
+                        and ani >= settings.popani
+                        and (positions or 0) >= settings.min_positions,
                     }
                 )
     return rows
@@ -541,7 +782,7 @@ def write_report(
     settings: Thresholds,
     provenance: list[tuple[str, str]],
 ) -> dict[str, int]:
-    """Read every input, write the five tables, return the status counts."""
+    """Read every input, write the six tables, return the status counts."""
     import pyarrow.parquet as pq
 
     by_id = {group.group_id: group for group in groups}
@@ -569,16 +810,23 @@ def write_report(
     genomes = read_genome_meta(meta_path)
     hits = hits_of(plan, comparisons, by_id, genomes, settings)
     summary = summary_of(plan, hits, statuses, presence, by_id, settings)
+    # Each group's member pairs, read once (not per sample): every distance the
+    # clusters need is already in the database.
     within = {}
     for g, path in within_paths.items():
         if g in planned_groups:
             within[g] = pq.read_table(
                 path, columns=["sample_1", "sample_2", "genome_ani", "total_positions"]
             ).to_pylist()
-    matrix = matrix_of(hits, within, by_id)
+    pairs = database_pairs(within, by_id)
+    clusters, cluster_of = clusters_of(hits, by_id, genomes, pairs, settings)
+    for hit in hits:
+        hit["cluster_id"] = cluster_of.get((hit["sample"], hit["accession"]), "")
+    matrix = matrix_of(hits, by_id, pairs, settings)
     per_sample = sample_summary_of(samples, profiled, presence, summary)
     write_hits(hits, folder / "typing_hits.parquet")
     write_tsv(summary, SUMMARY_COLUMNS, folder / "typing_summary.tsv")
+    write_tsv(clusters, CLUSTER_COLUMNS, folder / "hit_clusters.tsv")
     write_tsv(matrix, MATRIX_COLUMNS, folder / "identical_hit_matrix.tsv")
     write_tsv(per_sample, SAMPLE_SUMMARY_COLUMNS, folder / "sample_summary.tsv")
     write_tsv(
