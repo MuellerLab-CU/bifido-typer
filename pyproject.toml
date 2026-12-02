@@ -21,8 +21,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# pyyaml: tests read what init writes. snakemake: tests dry-run the workflow.
-dev = ["pytest", "ruff", "pyyaml", "snakemake>=9"]
+# pyyaml: tests read what init writes. snakemake: tests run the workflow.
+# duckdb: the comparison tests run a stand-in zipstrain, which writes one.
+dev = ["pytest", "ruff", "pyyaml", "snakemake>=9", "duckdb>=1.1.3,<2"]
 
 [project.scripts]
 bifido-typer = "bifido_typer.cli:main"

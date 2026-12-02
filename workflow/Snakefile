@@ -33,12 +33,14 @@ wildcard_constraints:
 include: "rules/map.smk"
 include: "rules/profile.smk"
 include: "rules/plan.smk"
+include: "rules/compare.smk"
 
 
-# Until the comparison exists, the plan is the result, and it needs every
-# sample's presence.tsv. BAMs and profiles are not asked for here: a temp() file
-# asked for here is kept, which would make keep_bams and keep_profiles mean
-# nothing.
+# Until the report exists, the plan and each compared group are the result.
+# Which groups are compared is known only once the plan is (a checkpoint). BAMs
+# and profiles are not asked for here: a temp() file asked for here is kept,
+# which would make keep_bams and keep_profiles mean nothing.
 rule all:
     input:
         "results/groups/plan.tsv",
+        compared_groups,

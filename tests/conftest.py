@@ -115,6 +115,7 @@ def database(tmp_path):
             ("profiler_backend", "python"),
             ("profile_snvs", "false"),
             ("profile_schema", "2"),
+            ("compare_backend", "numpy"),
         )
     )
     return root

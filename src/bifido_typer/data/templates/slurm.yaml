@@ -40,6 +40,8 @@ printshellcmds: true
 set-threads:
   map: 16
   zipstrain_profile: 8
+  compare_store: 4
+  compare_table: 2
 
 # Memory and time limit (minutes) for each kind of job. mem_mb reaches sbatch as
 # --mem, which Slurm reads as MiB, the unit of max_rss in results/benchmarks/.
@@ -53,6 +55,15 @@ set-resources:
   zipstrain_profile:
     mem_mb: 16384
     runtime: 360
+  # Not yet measured: B. longum's group took 12 s and 0.9 GB for 3 samples on
+  # a laptop. zipstrain is told to stay within 80% of this memory.
+  compare_store:
+    mem_mb: 16384
+    runtime: 120
+  # Not yet measured: one member against a few samples took about a second.
+  compare_table:
+    mem_mb: 8192
+    runtime: 60
 
 # The partition to submit to is left blank, because only you know your cluster;
 # until it is set, jobs go to the cluster's default partition.
