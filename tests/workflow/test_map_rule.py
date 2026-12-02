@@ -4,6 +4,7 @@ A dry run builds the whole job graph and every shell command, so it shows which
 jobs a project gets and what each would run, without bowtie2 or samtools.
 """
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -53,7 +54,7 @@ def test_one_map_job_per_sample_with_its_own_reads(tmp_path, database):
     result = dry_run(folder)
     assert result.returncode == 0, result.stdout
     out = result.stdout
-    assert "map          2" in out
+    assert re.search(r"^map\s+2$", out, re.M)
     index = database.resolve() / "reference" / "ref.fna"
     assert f"bowtie2 -x {index} -1 {p1} -2 {p2} --phred33" in out
     assert f"bowtie2 -x {index} -U {single} --phred33" in out

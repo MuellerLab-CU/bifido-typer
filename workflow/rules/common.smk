@@ -7,21 +7,22 @@ from pathlib import Path
 from bifido_typer.database.layout import open_layout
 from bifido_typer.database.manifest import read_manifest
 from bifido_typer.project.samplesheet import read_samplesheet
-from bifido_typer.stages.mapping import (
-    keep_bams_setting,
-    mapping_settings,
-    quality_flag,
-)
+from bifido_typer.stages.mapping import mapping_settings, quality_flag
+from bifido_typer.stages.options import keep_setting
+from bifido_typer.stages.profiling import profile_settings
 
 DB = open_layout(Path(config["db"]))
 MANIFEST = read_manifest(DB.manifest)
-# A database this version cannot map for stops here.
+# A database this version cannot map or profile for stops here.
 MAPPING = mapping_settings(DB, MANIFEST)
+PROFILING = profile_settings(DB, MANIFEST)
 QUALITY = quality_flag(config["quality_encoding"])
 
-# Absent in configs written before it existed. False is the safe side: deleting
-# an intermediate BAM can cost a remap, never change a result.
-KEEP_BAMS = keep_bams_setting(config.get("keep_bams", False))
+# Absent in configs written before they existed. Deleting a BAM can cost a
+# remap, never change a result, so false is safe there. A profile is what the
+# comparison reads, and remaking one means mapping again: kept unless asked.
+KEEP_BAMS = keep_setting("keep_bams", config.get("keep_bams", False))
+KEEP_PROFILES = keep_setting("keep_profiles", config.get("keep_profiles", True))
 
 # The FASTQs were read when the sheet was made (init); here only the sheet is.
 SAMPLES = {
@@ -32,3 +33,8 @@ SAMPLES = {
 def bam_output(path):
     """A BAM is deleted once nothing needs it, unless keep_bams is true."""
     return path if KEEP_BAMS else temp(path)
+
+
+def profile_output(path):
+    """A profile folder is deleted once nothing needs it, unless keep_profiles."""
+    return directory(path) if KEEP_PROFILES else temp(directory(path))
