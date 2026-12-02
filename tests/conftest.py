@@ -4,6 +4,8 @@ Two groups with a store, A and B, and a storeless one, C. Only names, presence a
 the manifest matter to bifido-typer, so the stores are placeholders.
 """
 
+import json
+
 import pytest
 
 GROUPS = {
@@ -19,6 +21,13 @@ PRESENCE = {
     "presence_fug": "1.0",
     "presence_min_cov_use_fug": "2.0",
     "presence_min_coverage": "0.1",
+}
+# As in database v1.0.2's profiling_contract.json.
+CONTRACT = {
+    "gene_hash": "NA",
+    "null_model_hash": "935b18",
+    "reference_hash": "8daca2",
+    "stb_hash": "bf880a",
 }
 FILTERS = (
     '{"min_baseq": 13, "min_freq": 0.01, "min_mapq": 0, '
@@ -48,9 +57,9 @@ def database(tmp_path):
         "genomes_bed_file.bed",
         "genome_lengths.parquet",
         "null_model.parquet",
-        "profiling_contract.json",
     ):
         (root / "assets" / name).write_text("placeholder\n")
+    (root / "assets" / "profiling_contract.json").write_text(json.dumps(CONTRACT))
     for name in ("typing_genome_meta.tsv", "double_mapping_report.tsv"):
         (root / "tables" / name).write_text("placeholder\n")
 
@@ -102,6 +111,10 @@ def database(tmp_path):
             ("store_compare_kernel", "anchor"),
             *PRESENCE.items(),
             ("profile_filters", FILTERS),
+            ("reference_stb", "reference/ref.stb"),
+            ("profiler_backend", "python"),
+            ("profile_snvs", "false"),
+            ("profile_schema", "2"),
         )
     )
     return root

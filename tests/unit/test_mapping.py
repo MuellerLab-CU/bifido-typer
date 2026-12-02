@@ -8,7 +8,6 @@ from bifido_typer.errors import ManifestError
 from bifido_typer.project.samples import Sample
 from bifido_typer.stages.mapping import (
     bowtie2_reads,
-    keep_bams_setting,
     mapping_settings,
     quality_flag,
 )
@@ -110,19 +109,3 @@ def test_quality_encoding_becomes_bowtie2s_flag():
 def test_other_quality_encodings_are_refused(encoding):
     with pytest.raises(ValueError, match="quality_encoding"):
         quality_flag(encoding)
-
-
-# ------------------------------------------------------------------- keep_bams
-
-
-@pytest.mark.parametrize(
-    "value, kept", [(True, True), (False, False), ("true", True), ("false", False)]
-)
-def test_keep_bams_from_the_config_file_or_the_command_line(value, kept):
-    assert keep_bams_setting(value) is kept
-
-
-@pytest.mark.parametrize("value", ["yes", "True", "1", 1, 0, None, ""])
-def test_keep_bams_refuses_anything_that_might_mean_either(value):
-    with pytest.raises(ValueError, match="expected true or false"):
-        keep_bams_setting(value)

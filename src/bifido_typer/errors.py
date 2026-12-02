@@ -39,3 +39,7 @@ class SampleSheetError(BifidoTyperError):
 
 class ProjectError(BifidoTyperError):
     """A project folder cannot be set up as asked."""
+
+
+class ProfileError(BifidoTyperError):
+    """A sample's profile is missing, unreadable, or not made as the database's."""

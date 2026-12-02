@@ -15,4 +15,9 @@ quality_encoding: $quality
 
 # Keep each sample's BAM after it is profiled. false deletes them, which saves
 # space; profiling again (a new database version) then means mapping again.
-keep_bams: false
+keep_bams: true
+
+# Keep each sample's zipstrain profile (results/profile/) once it has been
+# compared. false deletes them, which saves space (tens of MB a sample);
+# comparing again then means profiling again, and mapping too without the BAMs.
+keep_profiles: true

@@ -39,6 +39,7 @@ printshellcmds: true
 # (mean_load 1200 = 12 CPUs busy), so adjust these from that.
 set-threads:
   map: 16
+  zipstrain_profile: 8
 
 # Memory and time limit (minutes) for each kind of job. mem_mb reaches sbatch as
 # --mem, which Slurm reads as MiB, the unit of max_rss in results/benchmarks/.
@@ -47,6 +48,10 @@ set-threads:
 set-resources:
   map:
     mem_mb: 6144
+    runtime: 360
+  # Not yet measured: the pilot's per-sample job's memory, within the 6 h cap.
+  zipstrain_profile:
+    mem_mb: 16384
     runtime: 360
 
 # The partition to submit to is left blank, because only you know your cluster;
