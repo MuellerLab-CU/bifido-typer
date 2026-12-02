@@ -213,3 +213,18 @@ def test_both_routes_run_in_one_workflow(tmp_path, database):
     assert (compare / "C" / "samples.tsv").read_text().splitlines()[1:] == [
         "C\tq\t1\t1\tcompared"
     ]
+    # ... and the report, at the default thresholds, from both.
+    report = folder / "results" / "report" / "popani99.999" / "minpos500000"
+    summary = report / "typing_summary.tsv"
+    lines = [line.split("\t") for line in summary.read_text().splitlines()]
+    rows = [dict(zip(lines[0], line, strict=True)) for line in lines[1:]]
+    # The stand-in reports 1,000 shared positions: below the 500,000 floor.
+    assert [(r["sample"], r["group_id"], r["status"]) for r in rows] == [
+        ("p", "A", "low_evidence"),
+        ("q", "A", "low_evidence"),
+        ("q", "C", "low_evidence"),
+    ]
+    assert pq.read_table(report / "typing_hits.parquet").num_rows == 3 + 3 + 1
+    assert "popani\t99.999" in (report / "provenance.tsv").read_text()
+    sample_lines = (report / "sample_summary.tsv").read_text().splitlines()
+    assert [line.split("\t")[0] for line in sample_lines[1:]] == ["p", "q"]

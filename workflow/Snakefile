@@ -34,13 +34,12 @@ include: "rules/map.smk"
 include: "rules/profile.smk"
 include: "rules/plan.smk"
 include: "rules/compare.smk"
+include: "rules/report.smk"
 
 
-# Until the report exists, the plan and each compared group are the result.
-# Which groups are compared is known only once the plan is (a checkpoint). BAMs
-# and profiles are not asked for here: a temp() file asked for here is kept,
+# The report at the thresholds in config.yaml; it asks for everything before it.
+# BAMs and profiles are not asked for here: a temp() file asked for here is kept,
 # which would make keep_bams and keep_profiles mean nothing.
 rule all:
     input:
-        "results/groups/plan.tsv",
-        compared_groups,
+        f"{report_folder(REPORT)}/typing_summary.tsv",

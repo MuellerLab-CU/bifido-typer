@@ -28,3 +28,14 @@ keep_profiles: true
 # (Slurm), "$$TMPDIR", or a folder. A variable is read on the node that runs the
 # job. Changing this never makes a group run again.
 compare_workdir: ""
+
+# When a database genome is called identical to a sample: popANI at least this
+# (0-100 scale), over at least min_positions positions shared by both. Both are
+# applied only in the report (results/report/popani<X>/minpos<Y>/), so changing
+# them re-runs the report alone.
+popani: 99.999
+
+# The positions both must share for that call: the evidence behind it. popANI
+# moves in steps of 100/N over N positions, so 99.999 needs at least 100,000 to
+# mean anything; lower is refused.
+min_positions: 500000

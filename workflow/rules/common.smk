@@ -16,6 +16,7 @@ from bifido_typer.stages.comparing import (
 from bifido_typer.stages.mapping import mapping_settings, quality_flag
 from bifido_typer.stages.options import keep_setting
 from bifido_typer.stages.profiling import profile_settings
+from bifido_typer.stages.reporting import report_folder, thresholds
 
 DB = open_layout(Path(config["db"]))
 MANIFEST = read_manifest(DB.manifest)
@@ -30,6 +31,8 @@ GROUP_BY_ID = {group.group_id: group for group in GROUPS}
 COMPARE = compare_settings(MANIFEST)
 # Where a comparison works on its copy of a store: (environment variable, path).
 COMPARE_WORKDIR = workdir_setting(config.get("compare_workdir", ""))
+# The report's thresholds; a setting zipstrain cannot honour stops the run here.
+REPORT = thresholds(config.get("popani", 99.999), config.get("min_positions", 500000))
 
 # Absent in configs written before they existed. Deleting a BAM can cost a
 # remap, never change a result, so false is safe there. A profile is what the
