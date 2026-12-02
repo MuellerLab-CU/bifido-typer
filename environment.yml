@@ -4,10 +4,10 @@
 #   conda activate bifido-typer-dev
 #   pip install -e .
 #
-# This env is enough for step 0 (`db` and `init`) and for the test suite's
-# pure-python parts. It deliberately does NOT include zipstrain, bowtie2 or
-# samtools: those belong to the workflow's own environment
-# (workflow/envs/zipstrain.yaml) and are not needed to develop the CLI.
+# The outer environment: bifido-typer, Snakemake and the test suite. It
+# deliberately does NOT include zipstrain, bowtie2 or samtools: those belong to
+# the workflow's own environment (workflow/envs/zipstrain.yaml), which
+# Snakemake builds and uses for the rules that run them.
 name: bifido-typer-dev
 channels:
   - conda-forge

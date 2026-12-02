@@ -1,9 +1,12 @@
 # bifido-typer: from reads to strain calls.
 #
-# Run in a project folder made by `bifido-typer init`, with --use-conda:
-#   snakemake -s <repo>/workflow/Snakefile -d <project> --use-conda --cores N
-# Without --use-conda, Snakemake ignores each rule's environment and uses
-# whatever bowtie2 and samtools are on PATH, silently.
+# Run on a project folder made by `bifido-typer init`:
+#   bifido-typer run <project> [--profile slurm]
+# which prints and runs the equivalent of
+#   snakemake -s <this Snakefile> -d <project> --profile <project>/profiles/local
+# The profiles set software-deployment-method: conda. Without it Snakemake
+# ignores each rule's environment and uses whatever bowtie2 and samtools are on
+# PATH, silently.
 #
 # Snakemake itself runs in the outer environment, with bifido-typer installed;
 # the rules that run tools run in workflow/envs/zipstrain.yaml. One file per
