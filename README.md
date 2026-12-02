@@ -4,10 +4,7 @@ Identifies commercial *Bifidobacterium* probiotic strains in shotgun
 metagenomes, by comparing each sample with a database of probiotic genomes
 using [ZipStrain](https://doi.org/10.64898/2026.05.20.726564).
 
-> **Status: pilot implementation, under development.** This page describes the
-> interface being built. The commands below are **not implemented yet**, and
-> the repository is not public yet, so the install line will not work without
-> access to it.
+> **Status:** under development.
 
 ## Install
 
@@ -23,135 +20,41 @@ $ pip install git+https://github.com/MuellerLab-CU/bifido-typer
 
 `snakemake-executor-plugin-slurm` is only needed to run on a Slurm cluster.
 
-## Quickstart
+## Run
 
-**1. Get the database.** A 0.6 GB download, 3.4 GB once extracted. The
-checksum is verified before anything is extracted.
+**1. Get the database.**
 
 ```console
 $ bifido-typer db get bifido --dest db
 db/bifido-db-v1.0.2
 ```
 
-**2. Set up a project.**
+**2. Set up a project** from a folder of FASTQ files:
 
 ```console
 $ bifido-typer init my-study --fastq-dir /data/fastq --read-type paired \
       --db db/bifido-db-v1.0.2
 ```
 
-`init` generates exactly four files in the project folder, here `my-study/`:
-the sample sheet, the run configuration, and two profiles:
+This writes `my-study/config/samples.tsv` (the samples), `config/config.yaml`
+(what is computed), and two profiles, `profiles/local/` and `profiles/slurm/`
+(how it is run). Review them before running; every setting has a comment.
 
-```
-my-study/
-├── config/
-│   ├── samples.tsv        # one row per sample
-│   └── config.yaml        # what to compute
-└── profiles/
-    ├── local/
-    │   └── config.yaml    # how to run it on this computer
-    └── slurm/
-        └── config.yaml    # how to run it on a Slurm cluster
-```
-
-Everything else, including `results/`, is created later by `run`. Already have
-a sample sheet? See [Bring your own sample sheet](#bring-your-own-sample-sheet).
-
-**3. Review what `init` wrote, before running anything.**
-
-| file | what to check |
-|---|---|
-| `config/samples.tsv` | every sample is there and correctly paired; read any commented-out lines |
-| `config/config.yaml` | database, thresholds and other settings: *what* is computed |
-| `profiles/local/config.yaml` | cores and memory, if you run on this computer |
-| `profiles/slurm/config.yaml` | partition, memory and walltime, if you run on a cluster |
-
-The configuration file and both profiles come with defaults and a comment on
-every setting. You only need to review the profile you will use. The Slurm
-partition is left blank, because only you know your cluster.
-
-**4. Run.** Anything after `--` is passed to Snakemake.
+**3. Run.**
 
 ```console
-$ bifido-typer run my-study -- -n             # dry run: show what would happen
-$ bifido-typer run my-study                   # run on this computer
-$ bifido-typer run my-study --profile slurm   # run on a Slurm cluster
+$ bifido-typer run my-study --dry-run           # show what would run
+$ bifido-typer run my-study                     # on this computer
+$ bifido-typer run my-study --profile slurm     # as Slurm cluster jobs
 ```
 
-Without `--profile`, `run` uses `local`. If it finds Slurm's `sbatch` command it
-stops and asks you to choose instead, so that nothing heavy starts on a login
-node by accident.
+Any other Snakemake option can be added the same way. Where Slurm's `sbatch`
+is available, `--profile` must be given.
 
-A failed job is retried twice. With `local` the retries use the same resources;
-with `slurm` each retry asks for more. Both are settings in the profile.
+**4. Results** are in `my-study/results/report/popani99.999/minpos500000/`,
+named after the thresholds in `config/config.yaml`.
 
-**5. Read the results.** With the default thresholds:
+## Acknowledgement
 
-```console
-$ less my-study/results/report/popani99.999/minpos500000/typing_summary.tsv
-```
-
-## Samples
-
-### From a folder of FASTQ files
-
-`--fastq-dir` needs `--read-type`, because file names alone cannot reliably
-tell paired reads from single reads:
-
-- **`paired`**: two files per sample, R1 and R2. A third, standalone file for
-  the same sample is recorded as singletons, as in runs downloaded from NCBI.
-  Singletons are listed in the sheet but are not mapped by default.
-- **`single`**: one file per sample.
-
-`init` does not guess. Files it cannot place with confidence are written to
-`samples.tsv` **commented out, with the reason**, and are not run:
-
-```
-sample	read_type	fastq_1	fastq_2	fastq_unpaired
-baby01	paired	/data/fastq/baby01_1.fq.gz	/data/fastq/baby01_2.fq.gz	
-# NOT INCLUDED: R2 present but no R1
-#baby02	paired		/data/fastq/baby02_2.fq.gz	
-```
-
-Correct the line and remove the `#` to include the sample.
-
-### Bring your own sample sheet
-
-Pass a sheet instead of a folder:
-
-```console
-$ bifido-typer init my-study --samples my_samples.tsv \
-      --db db/bifido-db-v1.0.2
-```
-
-`init` checks the sheet and copies it to `config/samples.tsv`. If anything is
-wrong it reports every problem and writes nothing. The configuration files are
-always generated by `init`, whichever way the samples are given.
-
-The sheet is tab-separated, with a header row and these columns:
-
-| column | paired | single |
-|---|---|---|
-| `sample` | required | required |
-| `read_type` | `paired` | `single` |
-| `fastq_1` | R1 | the reads |
-| `fastq_2` | R2, required | empty |
-| `fastq_unpaired` | singletons, or empty | empty |
-
-- **Sample names** must be unique, start with a letter or digit, and contain
-  only letters, digits, `.`, `_` and `-`. Names that differ only in upper or
-  lower case are rejected. A bad name is rejected, never changed.
-- **Paths** must be absolute, must exist, and must not contain commas.
-- Lines starting with `#` are ignored.
-
-## Citation
-
-If you use bifido-typer, please cite:
-
-- **This software**: see [`CITATION.cff`](CITATION.cff).
-- **The database**: <https://doi.org/10.5281/zenodo.24528973>, which always
-  resolves to the latest version. Please also state the version you used.
-- **ZipStrain**: Ghadermazi, Emerson and Olm (2026), *ZipStrain Enables Rapid
-  and Precise Strain-Resolved Metagenomics*, preprint,
-  <https://doi.org/10.64898/2026.05.20.726564>.
+This software was developed with the assistance of Claude (Anthropic), used
+through Claude Code.
