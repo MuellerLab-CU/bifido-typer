@@ -35,31 +35,45 @@ max-jobs-per-second: 5
 # Show each job's exact command in the log.
 printshellcmds: true
 
+# CPUs for the small jobs that run inside the main Snakemake process instead of
+# being submitted (presence, group_plan, comparisons, report). Each uses one;
+# this caps how many run at once, so that a run started on a login node does
+# not fill it.
+local-cores: 2
+
 # CPUs for each kind of job. results/benchmarks/ records what each job used
 # (mean_load 1200 = 12 CPUs busy), so adjust these from that.
+# Measured on Alpine, 46 samples (2026-12-02): map kept ~11 of 16 CPUs busy,
+# zipstrain_profile ~1.3 of 8.
 set-threads:
-  map: 16
-  zipstrain_profile: 8
+  map: 12
+  zipstrain_profile: 2
   compare_store: 4
   compare_table: 2
 
 # Memory and time limit (minutes) for each kind of job. mem_mb reaches sbatch as
 # --mem, which Slurm reads as MiB, the unit of max_rss in results/benchmarks/.
-# map: 46 samples of 0.4-7 GB of FASTQ peaked at 2.2-2.4 GiB whatever their size
-# (samtools sort's buffers), and took at most 69 minutes.
+# "* attempt": a job that fails (for example killed for memory or time) is
+# retried with twice, then three times as much, so the first try can ask for
+# what a typical job needs.
 set-resources:
+  # 46 samples of 0.4-7 GB of FASTQ peaked at 2.2-2.4 GiB whatever their size
+  # (samtools sort's buffers), and took at most 69 minutes.
   map:
-    mem_mb: 6144
-    runtime: 360
-  # Not yet measured: the pilot's per-sample job's memory, within the 6 h cap.
+    mem_mb: 4096 * attempt
+    runtime: 180 * attempt
+  # 46 samples: at most 78 minutes. The benchmark saw at most 2.3 GiB; Slurm's
+  # sacct up to 10.8 GiB, which on Alpine counts file cache in a job's memory
+  # (its MaxRSS was above the job's own address space).
   zipstrain_profile:
-    mem_mb: 16384
-    runtime: 360
-  # Not yet measured: B. longum's group took 12 s and 0.9 GB for 3 samples on
-  # a laptop. zipstrain is told to stay within 80% of this memory.
+    mem_mb: 8192 * attempt
+    runtime: 180 * attempt
+  # 12 groups, 46 samples in all: at most 0.6 GiB and 11 minutes. zipstrain
+  # is told to use 80% of this memory and uses what it is given: with less it
+  # is slower, not wrong. Needs grow with the number of samples in a group.
   compare_store:
-    mem_mb: 16384
-    runtime: 120
+    mem_mb: 8192 * attempt
+    runtime: 120 * attempt
   # Not yet measured: one member against a few samples took about a second.
   compare_table:
     mem_mb: 8192
