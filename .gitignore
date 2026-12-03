@@ -6,6 +6,9 @@ docs/
 CLAUDE.md
 .claude/
 
+# dev scripts
+dev/
+
 # local-only: notes and checks for the database pipeline, a separate project
 database-to-do/
 

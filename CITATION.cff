@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 title: "bifido-typer"
-message: "If you use this software, please cite it using the metadata from this file, and cite ZipStrain, on which it depends."
+message: "If you use this software, please cite it using the metadata from this file, and cite other software on which it depends."
 type: "software"
 authors:
   - family-names: "Xiao"
@@ -8,4 +8,4 @@ authors:
 repository-code: "https://github.com/MuellerLab-CU/bifido-typer.git"
 license: "MIT"
 version: 0.1.0
-date-released: "2026-12-01"
+date-released: "2026-12-03"
