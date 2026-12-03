@@ -185,19 +185,22 @@ def test_half_the_cores_is_at_least_one(monkeypatch, available):
 
 
 def test_slurm_sets_map_from_the_alpine_benchmarks():
-    # 46 samples on Alpine: peak 2.4 GiB, longest 69 min. CPUs still the pilot's.
+    # 46 samples on Alpine: peak 2.4 GiB, longest 69 min, ~11 CPUs busy.
     settings = yaml.safe_load(slurm_text())
-    assert settings["set-threads"]["map"] == 16
-    assert settings["set-resources"]["map"] == {"mem_mb": 6144, "runtime": 360}
+    assert settings["set-threads"]["map"] == 12
+    assert settings["set-resources"]["map"] == {
+        "mem_mb": "4096 * attempt",
+        "runtime": "180 * attempt",
+    }
 
 
-def test_slurm_starts_zipstrain_profile_at_the_pilots_memory():
-    # Unmeasured: the pilot's per-sample memory, within the 6 h cap.
+def test_slurm_sets_zipstrain_profile_from_the_alpine_benchmarks():
+    # 46 samples on Alpine: ~1.3 CPUs busy, longest 78 min.
     settings = yaml.safe_load(slurm_text())
-    assert settings["set-threads"]["zipstrain_profile"] == 8
+    assert settings["set-threads"]["zipstrain_profile"] == 2
     assert settings["set-resources"]["zipstrain_profile"] == {
-        "mem_mb": 16384,
-        "runtime": 360,
+        "mem_mb": "8192 * attempt",
+        "runtime": "180 * attempt",
     }
 
 
@@ -213,16 +216,20 @@ def test_slurm_leaves_the_partition_to_the_user():
         "latency-wait": 60,
         "max-jobs-per-second": 5,
         "printshellcmds": True,
+        "local-cores": 2,
         "set-threads": {
-            "map": 16,
-            "zipstrain_profile": 8,
+            "map": 12,
+            "zipstrain_profile": 2,
             "compare_store": 4,
             "compare_table": 2,
         },
         "set-resources": {
-            "map": {"mem_mb": 6144, "runtime": 360},
-            "zipstrain_profile": {"mem_mb": 16384, "runtime": 360},
-            "compare_store": {"mem_mb": 16384, "runtime": 120},
+            "map": {"mem_mb": "4096 * attempt", "runtime": "180 * attempt"},
+            "zipstrain_profile": {
+                "mem_mb": "8192 * attempt",
+                "runtime": "180 * attempt",
+            },
+            "compare_store": {"mem_mb": "8192 * attempt", "runtime": "120 * attempt"},
             "compare_table": {"mem_mb": 8192, "runtime": 60},
         },
     }
