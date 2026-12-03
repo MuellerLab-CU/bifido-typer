@@ -5,6 +5,12 @@ metagenomes, by comparing each sample with a database of probiotic genomes
 using [ZipStrain](https://doi.org/10.64898/2026.05.20.726564).
 
 > **Status:** under development.
+>
+> - Tested so far only on a Linux HPC cluster with Slurm (`--profile slurm`).
+> - Running on a single computer (the default local profile) has not been
+>   tested on real studies; it was used only for small development runs.
+> - Studies with many samples (thousands per species) may be slow in the
+>   comparison step; a batch mode for them is under development.
 
 ## Install
 
@@ -143,6 +149,25 @@ Tab-separated, with a header row and these columns:
 
 `init` checks the sheet and copies it to `config/samples.tsv`. If anything is
 wrong it reports every problem and writes nothing.
+
+## The database
+
+The database is built by a separate pipeline:
+[probiotics-zipstrain-db](https://github.com/MuellerLab-CU/probiotics-zipstrain-db).
+`db get` downloads a finished release from Zenodo; you do not need that
+pipeline to run bifido-typer.
+
+## Citing
+
+If you use bifido-typer, please cite:
+
+- **bifido-typer** itself: see [`CITATION.cff`](CITATION.cff) (GitHub's
+  "Cite this repository" button gives it as APA or BibTeX).
+- **The database version you used**: v1.0.2 is
+  [doi:10.5281/zenodo.24698051](https://doi.org/10.5281/zenodo.24698051).
+  Each report's `provenance.tsv` records the version.
+- **The software it runs**: ZipStrain, Bowtie 2, SAMtools, Snakemake and SciPy.
+  Their references are in [`CITATIONS.bib`](CITATIONS.bib).
 
 ## Acknowledgement
 
