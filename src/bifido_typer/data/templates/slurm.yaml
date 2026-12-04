@@ -36,7 +36,7 @@ max-jobs-per-second: 5
 printshellcmds: true
 
 # CPUs for the small jobs that run inside the main Snakemake process instead of
-# being submitted (presence, group_plan, comparisons, report). Each uses one;
+# being submitted (presence, group_plan, comparisons). Each uses one;
 # this caps how many run at once, so that a run started on a login node does
 # not fill it.
 local-cores: 2
@@ -80,6 +80,11 @@ set-resources:
   compare_table:
     mem_mb: 8192 * attempt
     runtime: 60 * attempt
+  # Not yet measured at scale: it holds every table in memory, and the pairs
+  # behind the clusters grow fast with the number of samples.
+  report:
+    mem_mb: 8192 * attempt
+    runtime: 120 * attempt
 
 # The partition to submit to is left blank, because only you know your cluster;
 # until it is set, jobs go to the cluster's default partition.

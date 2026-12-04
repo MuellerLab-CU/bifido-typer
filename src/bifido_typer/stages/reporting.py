@@ -744,11 +744,12 @@ def matrix_of(
                     "b": node,
                     "a_kind": "sample",
                     "b_kind": "member",
-                    "a_called": "NA",
+                    # Null in the parquet: a sample is not called.
+                    "a_called": None,
                     "b_called": node in called,
                     "genome_ani": hit["genome_ani"] if hit else None,
                     "total_positions": hit["total_positions"] if hit else None,
-                    "edge": "NA",
+                    "edge": None,
                 }
             )
         group_pairs = pairs.get(group_id, {})
@@ -862,6 +863,31 @@ def write_hits(rows: list[dict], path: Path) -> None:
     os.replace(tmp, path)
 
 
+def write_matrix(rows: list[dict], path: Path) -> None:
+    """identical_hit_matrix.parquet: parquet, not TSV, because it grows with
+    every pair of genomes around each cluster, in every sample: one sample
+    carrying a B. animalis lactis strain gave ~4,300 rows (dev-test), so
+    thousands of samples give millions."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    types = {
+        "a_called": pa.bool_(),
+        "b_called": pa.bool_(),
+        "genome_ani": pa.float64(),
+        "total_positions": pa.int64(),
+        "edge": pa.bool_(),
+    }
+    schema = pa.schema([(c, types.get(c, pa.string())) for c in MATRIX_COLUMNS])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    table = pa.Table.from_pylist(
+        [{c: r[c] for c in MATRIX_COLUMNS} for r in rows], schema=schema
+    )
+    pq.write_table(table, tmp)
+    os.replace(tmp, path)
+
+
 def write_report(
     *,
     folder: Path,
@@ -921,7 +947,7 @@ def write_report(
     write_hits(hits, folder / "typing_hits.parquet")
     write_tsv(summary, SUMMARY_COLUMNS, folder / "hit_summary.tsv")
     write_tsv(clusters, CLUSTER_COLUMNS, folder / "hit_clusters.tsv")
-    write_tsv(matrix, MATRIX_COLUMNS, folder / "identical_hit_matrix.tsv")
+    write_matrix(matrix, folder / "identical_hit_matrix.parquet")
     write_tsv(per_sample, SAMPLE_SUMMARY_COLUMNS, folder / "sample_summary.tsv")
     write_tsv(
         [{"key": k, "value": v} for k, v in provenance],

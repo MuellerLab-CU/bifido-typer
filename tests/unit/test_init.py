@@ -231,6 +231,7 @@ def test_slurm_leaves_the_partition_to_the_user():
             },
             "compare_store": {"mem_mb": "8192 * attempt", "runtime": "120 * attempt"},
             "compare_table": {"mem_mb": "8192 * attempt", "runtime": "60 * attempt"},
+            "report": {"mem_mb": "8192 * attempt", "runtime": "120 * attempt"},
         },
     }
     assert 'sinfo -o "%P %l %m %c"' in text

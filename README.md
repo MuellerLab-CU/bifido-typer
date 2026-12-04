@@ -141,9 +141,9 @@ my-study/results/report/popani99.999/minpos500000/
 │                             #   not_called, low_evidence, untypeable) and the
 │                             #   strains called
 ├── hit_clusters.tsv          # the called genomes grouped into strain clusters,
-│                             #   which the data cannot tell apart
+│                             #   genomes too close to each other to tell apart
 ├── typing_hits.parquet       # every comparison of a sample with a database genome
-├── identical_hit_matrix.tsv  # the pairwise popANI behind each cluster
+├── identical_hit_matrix.parquet  # the pairwise popANI behind each cluster
 └── provenance.tsv            # the database, versions and every setting used
 ```
 
