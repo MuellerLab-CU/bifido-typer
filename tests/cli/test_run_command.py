@@ -73,7 +73,7 @@ def test_snakemakes_own_options_pass_through_as_typed(monkeypatch, project):
 
 
 def test_a_file_to_make_passes_through(monkeypatch, project):
-    target = "results/report/popani99.99/minpos300000/typing_summary.tsv"
+    target = "results/report/popani99.99/minpos300000/hit_summary.tsv"
     _, command = invoke(monkeypatch, project, target)
     assert command[-1] == target
 

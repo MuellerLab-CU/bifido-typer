@@ -6,10 +6,12 @@ from bifido_typer.stages.reporting import (
     CALLED,
     LOW_EVIDENCE,
     NOT_CALLED,
-    PRESENT_UNTYPEABLE,
+    UNTYPEABLE,
     Genome,
     Thresholds,
+    clusters_of,
     hits_of,
+    mappings,
     read_genome_meta,
     report_folder,
     sample_summary_of,
@@ -191,16 +193,47 @@ def test_a_member_of_another_group_is_an_error():
 # ---------------------------------------------------------- the statuses
 
 
-def summary(the_plan, rows, statuses=None):
-    found = hits(the_plan, rows)
-    statuses = statuses or {(r["sample"], r["group_id"]): "compared" for r in the_plan}
+def no_links(groups):
+    """Every member pair in the database at 99.9: nothing clusters."""
+    return {
+        g: {
+            frozenset((a, b)): (99.9, 2_000_000)
+            for i, a in enumerate(group.members)
+            for b in group.members[i + 1 :]
+        }
+        for g, group in groups.items()
+    }
+
+
+def report(the_plan, rows, groups=GROUPS, genomes=GENOMES, pairs=None):
+    """hit_summary's rows and the clusters, as write_report makes them."""
+    by_group = {}
+    for row in rows:
+        by_group.setdefault(row["group_id"], []).append(row)
+    found = hits_of(the_plan, by_group, groups, genomes, SETTINGS)
+    pairs = pairs if pairs is not None else no_links(groups)
+    clusters, _ = clusters_of(found, groups, genomes, pairs, SETTINGS)
     presence = {r["sample"]: {} for r in the_plan}
-    return summary_of(the_plan, found, statuses, presence, GROUPS, SETTINGS)
+    rows = summary_of(the_plan, found, presence, groups, genomes, clusters, SETTINGS)
+    return rows, clusters
+
+
+def summary(the_plan, rows, **kwargs):
+    return report(the_plan, rows, **kwargs)[0]
+
+
+def by_mapping(rows):
+    return {r["group_ids"]: r for r in rows}
 
 
 def test_called():
     [row] = summary(plan(("s", "X")), [comparison("s", "X", "x2", 100.0)])
     assert (row["status"], row["n_called"], row["called_strains"]) == (CALLED, 1, "S-2")
+    assert (row["mapped_to"], row["cluster_ids"], row["n_clusters"]) == (
+        "single",
+        "G2",
+        1,
+    )
 
 
 def test_not_called_is_compared_with_enough_positions():
@@ -211,34 +244,84 @@ def test_not_called_is_compared_with_enough_positions():
 def test_low_evidence_is_never_read_as_no_match():
     rows = [comparison("s", "X", m, 100.0, positions=400_000) for m in ("x1", "x2")]
     [row] = summary(plan(("s", "X")), rows)
-    assert (row["status"], row["n_identical"]) == (LOW_EVIDENCE, 0)
+    assert (row["status"], row["n_called"]) == (LOW_EVIDENCE, 0)
 
 
-def test_present_untypeable_when_nothing_could_be_compared():
-    the_plan = plan(("s", "X"))
-    [row] = summary(the_plan, [], {("s", "X"): "no_comparable_positions"})
-    assert (row["status"], row["members_compared"]) == (PRESENT_UNTYPEABLE, 0)
+def test_untypeable_when_nothing_could_be_compared():
+    [row] = summary(plan(("s", "X")), [])
+    assert (row["status"], row["genomes_compared"]) == (UNTYPEABLE, 0)
 
 
-def test_identical_but_not_counting_is_not_a_call():
-    rows = [comparison("s", "X", "x1", 100.0), comparison("s", "Y", "y1", 99.9)]
-    x = next(
-        r for r in summary(plan(("s", "X"), ("s", "Y")), rows) if r["group_id"] == "X"
+def test_a_species_own_genomes_and_its_double_mapped_ones_are_separate_rows():
+    rows = by_mapping(
+        summary(
+            plan(("s", "X"), ("s", "Y")),
+            [comparison("s", "X", "x1", 100.0), comparison("s", "Y", "y1", 100.0)],
+        )
     )
-    assert x["status"] == NOT_CALLED
-    assert (x["n_identical"], x["n_called"], x["identical_not_counted"]) == (1, 0, "G1")
-
-
-def test_best_runner_up_and_margin():
-    rows = [comparison("s", "X", "x1", 99.99), comparison("s", "X", "x2", 99.95)]
-    [row] = summary(
-        plan(
-            ("s", "X"),
-        ),
-        rows,
+    # In the database's group order: X alone, X with Y, then Y alone.
+    assert list(rows) == ["X", "X; Y", "Y"]
+    double = rows["X; Y"]
+    assert (double["species"], double["mapped_to"], double["references"]) == (
+        "Species X + Species Y",
+        "double",
+        "refX; refY",
     )
-    assert (row["best_hit"], row["runner_up_hit"]) == ("G1", "G2")
-    assert row["margin"] == pytest.approx(0.04)
+    assert (double["status"], double["genomes"], double["called_hits"]) == (
+        CALLED,
+        1,
+        "G1",
+    )
+    # G1 is called in its own row only, never in X's or Y's.
+    assert rows["X"]["genomes"] == 1 and rows["X"]["status"] == UNTYPEABLE
+
+
+def test_identical_on_one_reference_only_is_not_a_call():
+    rows = by_mapping(
+        summary(
+            plan(("s", "X"), ("s", "Y")),
+            [comparison("s", "X", "x1", 100.0), comparison("s", "Y", "y1", 99.9)],
+        )
+    )
+    double = rows["X; Y"]
+    assert (double["status"], double["n_called"]) == (NOT_CALLED, 0)
+    assert (double["genomes_compared"], double["called_hits"]) == (1, "")
+
+
+def test_a_double_mapping_needs_enough_positions_on_both_sides():
+    rows = by_mapping(
+        summary(
+            plan(("s", "X"), ("s", "Y")),
+            [
+                comparison("s", "X", "x1", 99.9),
+                comparison("s", "Y", "y1", 99.9, positions=400_000),
+            ],
+        )
+    )
+    assert rows["X; Y"]["status"] == LOW_EVIDENCE
+
+
+def test_a_double_mapping_whose_other_group_was_not_detected_has_no_row():
+    rows = summary(plan(("s", "X")), [comparison("s", "X", "x1", 100.0)])
+    assert [r["group_ids"] for r in rows] == ["X"]
+    assert rows[0]["genomes"] == 1  # G2 alone; G1 waits for Y
+
+
+def test_a_detected_species_whose_genomes_are_all_double_mapped_can_have_no_row():
+    # Y's only genome is G1, also on X: with X not detected, nothing to decide.
+    groups = {
+        "X": GROUPS["X"],
+        "Y": Group("Y", "refY", "Species Y", 1, True, ("y1",), ("G1",)),
+    }
+    genomes = {k: GENOMES[k] for k in ("G1", "G2")}
+    rows = [comparison("s", "Y", "y1", 100.0)]
+    assert summary(plan(("s", "Y")), rows, groups=groups, genomes=genomes) == []
+
+
+def test_a_member_not_present_on_its_groups_reference_is_refused():
+    genomes = {**GENOMES, "G2": Genome("G2", "Species X", "S-2", ("refY",))}
+    with pytest.raises(TableError, match="G2 is a member of X but not present"):
+        mappings(GROUPS, genomes)
 
 
 # ------------------------------------------------------ the sample summary
@@ -246,28 +329,38 @@ def test_best_runner_up_and_margin():
 
 def test_a_sample_with_no_reads_is_a_row_too():
     statuses = {"neg": {"outcome": "no_reads_mapped", "mapped_reads": "0"}}
-    [row] = sample_summary_of(["neg"], statuses, {"neg": {}}, [])
+    [row] = sample_summary_of(["neg"], statuses, [], [])
     assert row["profile_outcome"] == "no_reads_mapped"
-    assert (row["groups"], row[CALLED], row["references_present"]) == (0, 0, "")
+    assert (row["species_detected"], row["species_called"]) == (0, 0)
+    assert (row["strain_clusters"], row["strain_clusters_by_species"]) == (0, "")
 
 
-def test_a_samples_groups_are_counted_by_status():
-    the_plan = plan(("s", "X"), ("s", "Y"))
-    rows = summary(
-        the_plan, [comparison("s", "X", "x2", 100.0), comparison("s", "Y", "y3", 99.0)]
+def test_a_samples_rows_and_strains_are_counted():
+    rows, clusters = report(
+        plan(("s", "X"), ("s", "Y")),
+        [comparison("s", "X", "x2", 100.0), comparison("s", "Y", "y3", 99.0)],
     )
     statuses = {"s": {"outcome": "profiled", "mapped_reads": "100"}}
-    presence = {"s": {"refX": {}, "refY": {}, "refDecoy": {}}}
-    [row] = sample_summary_of(["s"], statuses, presence, rows)
-    assert (row[CALLED], row[NOT_CALLED], row["groups"]) == (1, 1, 2)
-    assert row["references_present"] == "refDecoy;refX;refY"
-    assert row["called_strains"] == "Species X: S-2"
+    [row] = sample_summary_of(["s"], statuses, rows, clusters)
+    # X alone called, X + Y untypeable (G1 not compared), Y alone not called.
+    assert row["species_detected"] == 3
+    assert (
+        row["species_called"],
+        row["species_not_called"],
+        row["species_low_evidence"],
+        row["species_untypeable"],
+    ) == (1, 1, 0, 1)
+    assert (
+        row["strain_clusters"],
+        row["strain_clusters_single_mapped"],
+        row["strain_clusters_double_mapped"],
+    ) == (1, 1, 0)
+    assert row["strain_clusters_by_species"] == "Species X: 1"
 
 
 # ------------------------------------------------------------- clusters
 
 from bifido_typer.stages.reporting import (  # noqa: E402
-    clusters_of,
     database_pairs,
     link,
     matrix_of,
@@ -390,27 +483,26 @@ def test_a_chain_is_one_cluster_and_says_it_chained():
     assert (row["cluster_id"], row["n_members"], row["members"]) == (
         "Z1",
         3,
-        "Z1;Z2;Z3",
+        "Z1, Z2, Z3",
     )
-    assert row["all_pairs_identical"] is False
+    assert row["cluster_type"] == "chained"
     assert row["n_pairs_not_identical"] == 1
-    assert row["pair_lowest_popani"] == "Z1;Z3"
+    assert row["pair_lowest_popani"] == "Z1, Z3"
     assert row["lowest_pairwise_popani"] == "99.990000"
     assert cluster_of[("s", "Z3")] == "Z1"
 
 
-def test_unlinked_genomes_are_separate_clusters_ranked_by_popani():
+def test_unlinked_genomes_are_separate_clusters_ordered_by_popani():
     pairs = database_pairs(
         within("Z", ("z1", "z2", 99.9), ("z3", "z4", 100.0)), ALL_GROUPS
     )
     hits = z_hits("s", ["z1", "z3", "z4"])
     hits = [dict(h, genome_ani=99.9995) if h["accession"] == "Z1" else h for h in hits]
     rows, _ = clusters_of(hits, ALL_GROUPS, ALL_GENOMES, pairs, SETTINGS)
-    assert [(r["cluster_rank"], r["cluster_id"], r["n_members"]) for r in rows] == [
-        (1, "Z3", 2),
-        (2, "Z1", 1),
+    assert [(r["cluster_id"], r["n_members"], r["cluster_type"]) for r in rows] == [
+        ("Z3", 2, "identical"),
+        ("Z1", 1, "singleton"),
     ]
-    assert all(r["all_pairs_identical"] for r in rows)
 
 
 def test_a_twin_not_called_is_named_with_the_samples_popani():
@@ -480,7 +572,7 @@ def test_our_clusters_are_single_linkage_as_scipy_computes_it():
         ours, _ = clusters_of(
             z_hits("s", names), ALL_GROUPS, ALL_GENOMES, pairs, SETTINGS
         )
-        ours = sorted(sorted(r["members"].split(";")) for r in ours)
+        ours = sorted(sorted(r["members"].split(", ")) for r in ours)
         # Distances as 100 - popANI, cut halfway between the two values that
         # straddle the threshold, so floating point cannot decide the answer.
         matrix = [[0.0] * 5 for _ in range(5)]
@@ -494,3 +586,84 @@ def test_our_clusters_are_single_linkage_as_scipy_computes_it():
         for name, label in zip(names, labels, strict=True):
             theirs.setdefault(label, []).append(name.upper())
         assert ours == sorted(sorted(m) for m in theirs.values())
+
+
+def test_members_are_ordered_by_popani_then_accession():
+    # Z1 is the cluster's name (smallest accession) but not its closest member.
+    pairs = database_pairs(
+        within("Z", ("z1", "z2", 100.0), ("z2", "z3", 100.0), ("z1", "z3", 100.0)),
+        ALL_GROUPS,
+    )
+    hits = z_hits("s", ["z1", "z2", "z3"])
+    hits = [dict(h, genome_ani=99.9995) if h["accession"] == "Z1" else h for h in hits]
+    [row], _ = clusters_of(hits, ALL_GROUPS, ALL_GENOMES, pairs, SETTINGS)
+    assert (row["cluster_id"], row["members"]) == ("Z1", "Z2, Z3, Z1")
+    assert row["member_strains"] == "S-Z2, S-Z3, S-Z1"
+    assert row["best_popani"] == 100.0
+
+
+def z_report(the_plan_rows, pairs):
+    the_plan = [
+        {"group_id": "Z", "species": "Species Z", "reference": "refZ",
+         "has_store": "True", "sample": "s"}
+    ]  # fmt: skip
+    return report(
+        the_plan, the_plan_rows, groups=ALL_GROUPS, genomes=ALL_GENOMES, pairs=pairs
+    )
+
+
+def z_row(member, ani):
+    return {
+        "group_id": "Z",
+        "sample": "s",
+        "member": member,
+        "genome": "refZ",
+        "total_positions": 1_000_000,
+        "share_allele_pos": 1_000_000,
+        "genome_ani": ani,
+        "max_identical_stretch": 10,
+    }
+
+
+def test_a_rows_clusters_are_split_by_a_bar_and_their_genomes_by_a_comma():
+    pairs = database_pairs(
+        within("Z", ("z1", "z2", 99.9), ("z3", "z4", 100.0)), ALL_GROUPS
+    )
+    rows, _ = z_report(
+        [z_row("z1", 99.9995), z_row("z3", 100.0), z_row("z4", 100.0)], pairs
+    )
+    [row] = [r for r in rows if r["group_ids"] == "Z"]
+    assert row["cluster_ids"] == "Z3 | Z1"
+    assert row["called_hits"] == "Z3, Z4 | Z1"
+    assert row["called_strains"] == "S-Z3, S-Z4 | S-Z1"
+    assert (row["n_called"], row["n_clusters"]) == (3, 2)
+
+
+def test_the_rows_call_exactly_the_genomes_hits_of_calls():
+    # Regrouping the report must not change what is called: every genome
+    # counted in typing_hits is in one row's called_hits, and nothing else is.
+    the_plan = plan(("s", "X"), ("s", "Y"), ("t", "X"))
+    rows = [
+        comparison("s", "X", "x1", 100.0),
+        comparison("s", "Y", "y1", 100.0),
+        comparison("s", "X", "x2", 100.0),
+        comparison("s", "Y", "y3", 99.9),
+        comparison("t", "X", "x1", 100.0),  # t is not in Y: G1 cannot count
+        comparison("t", "X", "x2", 99.9995),
+    ]
+    by_group = {}
+    for row in rows:
+        by_group.setdefault(row["group_id"], []).append(row)
+    counted = {
+        (h["sample"], h["accession"])
+        for h in hits_of(the_plan, by_group, GROUPS, GENOMES, SETTINGS)
+        if h["counts"]
+    }
+    found = {
+        (r["sample"], accession)
+        for r in summary(the_plan, rows)
+        if r["called_hits"]
+        for cluster in r["called_hits"].split(" | ")
+        for accession in cluster.split(", ")
+    }
+    assert found == counted == {("s", "G1"), ("s", "G2"), ("t", "G2")}
