@@ -132,7 +132,7 @@ def test_config_holds_the_database_the_sheet_and_the_quality(database):
         "db": str(database.resolve()),
         "samples": "config/samples.tsv",
         "quality_encoding": "phred33",
-        "keep_bams": True,
+        "keep_bams": False,
         "keep_profiles": True,
         "compare_workdir": "",
         "popani": 99.999,
