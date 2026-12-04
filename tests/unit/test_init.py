@@ -195,9 +195,9 @@ def test_slurm_sets_map_from_the_alpine_benchmarks():
 
 
 def test_slurm_sets_zipstrain_profile_from_the_alpine_benchmarks():
-    # 46 samples on Alpine: ~1.3 CPUs busy, longest 78 min.
+    # 8 threads: 6 chunk workers; 2 leaves one, slower and heavier on Alpine.
     settings = yaml.safe_load(slurm_text())
-    assert settings["set-threads"]["zipstrain_profile"] == 2
+    assert settings["set-threads"]["zipstrain_profile"] == 8
     assert settings["set-resources"]["zipstrain_profile"] == {
         "mem_mb": "8192 * attempt",
         "runtime": "180 * attempt",
@@ -219,7 +219,7 @@ def test_slurm_leaves_the_partition_to_the_user():
         "local-cores": 2,
         "set-threads": {
             "map": 12,
-            "zipstrain_profile": 2,
+            "zipstrain_profile": 8,
             "compare_store": 4,
             "compare_table": 2,
         },

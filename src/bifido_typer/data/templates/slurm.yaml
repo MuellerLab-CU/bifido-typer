@@ -43,11 +43,14 @@ local-cores: 2
 
 # CPUs for each kind of job. results/benchmarks/ records what each job used
 # (mean_load 1200 = 12 CPUs busy), so adjust these from that.
-# Measured on Alpine, 46 samples (2026-12-02): map kept ~11 of 16 CPUs busy,
-# zipstrain_profile ~1.3 of 8.
+# Measured on Alpine, 46 samples (2026-12-02): map kept ~11 of 16 CPUs busy.
+# zipstrain_profile keeps about a quarter of its threads for its own table
+# library and profiles 24 chunks of the references on the rest: 8 runs 6 chunks
+# at once. With 2 only one chunk runs at a time, all in one process: on Alpine,
+# SRR13774603 took 70 minutes and 6.4 GiB at 2 threads, 45 and 1.9 GiB at 8.
 set-threads:
   map: 12
-  zipstrain_profile: 2
+  zipstrain_profile: 8
   compare_store: 4
   compare_table: 2
 
