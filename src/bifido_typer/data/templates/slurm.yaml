@@ -71,13 +71,15 @@ set-resources:
   # 12 groups, 46 samples in all: at most 0.6 GiB and 11 minutes. zipstrain
   # is told to use 80% of this memory and uses what it is given: with less it
   # is slower, not wrong. Needs grow with the number of samples in a group.
+  # On a retry the job gets more memory, but zipstrain's own limit stays at
+  # 80% of the first try's (Snakemake works it out once).
   compare_store:
     mem_mb: 8192 * attempt
     runtime: 120 * attempt
   # Not yet measured: one member against a few samples took about a second.
   compare_table:
-    mem_mb: 8192
-    runtime: 60
+    mem_mb: 8192 * attempt
+    runtime: 60 * attempt
 
 # The partition to submit to is left blank, because only you know your cluster;
 # until it is set, jobs go to the cluster's default partition.
