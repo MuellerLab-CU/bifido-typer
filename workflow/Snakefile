@@ -45,4 +45,4 @@ include: "rules/report.smk"
 # which would make keep_bams and keep_profiles mean nothing.
 rule all:
     input:
-        f"{report_folder(REPORT)}/typing_summary.tsv",
+        f"{report_folder(REPORT)}/hit_summary.tsv",

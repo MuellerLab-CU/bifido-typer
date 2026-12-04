@@ -3,7 +3,7 @@
 #
 # The thresholds are in the path, so the report for other settings is just
 # another target, and only the report runs again for it:
-#   snakemake ... results/report/popani99.99/minpos300000/typing_summary.tsv
+#   snakemake ... results/report/popani99.99/minpos300000/hit_summary.tsv
 
 from bifido_typer.stages.reporting import provenance_of, thresholds, write_report
 
@@ -32,7 +32,7 @@ rule report:
         profiles=expand("results/profile/{sample}", sample=SAMPLES),
         meta=DB.tables / "typing_genome_meta.tsv",
     output:
-        summary="results/report/popani{popani}/minpos{minpos}/typing_summary.tsv",
+        summary="results/report/popani{popani}/minpos{minpos}/hit_summary.tsv",
         hits="results/report/popani{popani}/minpos{minpos}/typing_hits.parquet",
         clusters="results/report/popani{popani}/minpos{minpos}/hit_clusters.tsv",
         matrix="results/report/popani{popani}/minpos{minpos}/identical_hit_matrix.tsv",

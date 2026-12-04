@@ -17,17 +17,23 @@ from pathlib import Path
 
 from bifido_typer.database.groups import Group
 from bifido_typer.errors import ProfileError, TableError
-from bifido_typer.stages.comparing import NO_COMPARABLE_POSITIONS, SAMPLE_COLUMNS
+from bifido_typer.stages.comparing import SAMPLE_COLUMNS
 from bifido_typer.stages.grouping import PLAN_COLUMNS, PRESENCE_HEADER
 from bifido_typer.stages.profiling import read_status
 
-# A (sample, group)'s outcome. Only the first two are answers; the other two
+# A hit_summary row's outcome. Only the first two are answers; the other two
 # say why there is none, and must never be read as "no match".
-CALLED = "called"  # at least one member counts as identical
-NOT_CALLED = "not_called"  # compared with enough positions; no member identical
-LOW_EVIDENCE = "low_evidence"  # compared, but no pair reached min_positions
-PRESENT_UNTYPEABLE = "present_untypeable"  # detected; nothing to compare
-STATUSES = (CALLED, NOT_CALLED, LOW_EVIDENCE, PRESENT_UNTYPEABLE)
+CALLED = "called"  # at least one genome is called
+NOT_CALLED = "not_called"  # compared over enough positions; no genome called
+LOW_EVIDENCE = "low_evidence"  # compared, but no genome reached min_positions
+UNTYPEABLE = "untypeable"  # detected; no position could be compared
+STATUSES = (CALLED, NOT_CALLED, LOW_EVIDENCE, UNTYPEABLE)
+
+# Separators inside a cell (RESULTS.md, "Separators"): between strain clusters,
+# between the genomes of one cluster, between references and their values.
+BETWEEN_CLUSTERS = " | "
+WITHIN_CLUSTER = ", "
+BETWEEN_REFERENCES = "; "
 
 # tables/typing_genome_meta.tsv: the names and presence signatures, as the
 # database wrote them. strain_name is already coalesced (user_strain_name, else
@@ -43,28 +49,21 @@ META_COLUMNS = (
 
 SUMMARY_COLUMNS = (
     "sample",
-    "group_id",
     "species",
-    "reference",
+    "mapped_to",
+    "group_ids",
+    "references",
     "status",
     "coverage",
     "breadth",
     "5x_cov_sites",
-    "members",
-    "members_compared",
-    "n_identical",
+    "genomes",
+    "genomes_compared",
     "n_called",
-    "best_hit",
-    "best_species_subsp",
-    "best_strain",
-    "best_popani",
-    "best_positions",
-    "runner_up_hit",
-    "runner_up_popani",
-    "margin",
+    "n_clusters",
+    "cluster_ids",
     "called_hits",
     "called_strains",
-    "identical_not_counted",
 )
 HIT_COLUMNS = (
     "sample",
@@ -103,15 +102,15 @@ MATRIX_COLUMNS = (
 )
 CLUSTER_COLUMNS = (
     "sample",
-    "signature",
-    "species",
     "cluster_id",
-    "cluster_rank",
+    "species",
+    "mapped_to",
+    "references",
+    "cluster_type",
     "n_members",
     "members",
     "member_strains",
     "best_popani",
-    "all_pairs_identical",
     "lowest_pairwise_popani",
     "n_pairs_not_identical",
     "pair_lowest_popani",
@@ -122,10 +121,12 @@ SAMPLE_SUMMARY_COLUMNS = (
     "sample",
     "profile_outcome",
     "mapped_reads",
-    "references_present",
-    "groups",
-    *STATUSES,
-    "called_strains",
+    "species_detected",
+    *(f"species_{status}" for status in STATUSES),
+    "strain_clusters",
+    "strain_clusters_single_mapped",
+    "strain_clusters_double_mapped",
+    "strain_clusters_by_species",
 )
 
 
@@ -341,77 +342,146 @@ def _distinct(rows: list[dict], key: str) -> list[str]:
     return seen
 
 
+# A genome's MAPPING is the groups whose references it is present on: one
+# (single-mapped) or two (double-mapped). hit_summary has one row per sample and
+# mapping, so a species' own genomes and the genomes it shares with a
+# neighbour are never mixed in one row: they are called by different rules
+# (one side, or both).
+
+
+def mappings(groups: dict[str, Group], genomes: dict[str, Genome]) -> dict[str, tuple]:
+    """Each member's mapping: its groups, in the database's group order.
+
+    A present reference that is no group's is passed over, as hits_of does.
+    """
+    by_reference = {group.reference: group.group_id for group in groups.values()}
+    order = {group_id: i for i, group_id in enumerate(groups)}
+    found: dict[str, tuple] = {}
+    for group in groups.values():
+        for accession in group.members:
+            genome = genomes.get(accession)
+            if genome is None:
+                raise TableError(f"typing_genome_meta.tsv lacks {accession}")
+            present = genome.present_references
+            ids = {by_reference[r] for r in present if r in by_reference}
+            # Groups are made from presence, so this is a broken database, and
+            # its genome would fall out of every row.
+            if group.group_id not in ids:
+                raise TableError(
+                    f"{accession} is a member of {group.group_id} but not present "
+                    f"on its reference {group.reference}"
+                )
+            found[accession] = tuple(sorted(ids, key=order.__getitem__))
+    return found
+
+
+def mapped_to(mapping: tuple) -> str:
+    return {1: "single", 2: "double"}.get(len(mapping), f"{len(mapping)} references")
+
+
+def _in_order(groups: dict[str, Group]):
+    order = {group_id: i for i, group_id in enumerate(groups)}
+    return lambda mapping: [order[g] for g in mapping]
+
+
+def _per_reference(values: list) -> object:
+    """One value as it is; one per reference, in the order of `references`."""
+    if len(values) == 1:
+        return values[0]
+    return BETWEEN_REFERENCES.join(_cell(v) for v in values)
+
+
 def summary_of(
     plan: list[dict[str, str]],
     hits: list[dict],
-    statuses: dict[tuple[str, str], str],
     presence: dict[str, dict[str, dict[str, str]]],
     groups: dict[str, Group],
+    genomes: dict[str, Genome],
+    clusters: list[dict],
     settings: Thresholds,
 ) -> list[dict]:
-    """One row per (sample, group) in the plan, whatever happened to it."""
-    by_pair: dict[tuple[str, str], list[dict]] = defaultdict(list)
-    for hit in hits:
-        by_pair[(hit["sample"], hit["group_id"])].append(hit)
-    rows = []
+    """One row per sample and mapping whose groups the sample is all in.
+
+    A double mapping whose other group the sample is not in has no row: its
+    genomes cannot be decided (they are in typing_hits, "sample not in ...").
+    So a detected reference whose genomes are all double-mapped can have no
+    row at all (RESULTS.md, "A detected species can have no row").
+
+    A double-mapped genome is judged on both references, since a call needs
+    both: it is called only if it counts on both, and its positions are the
+    lower of the two. Each genome's popANI is in typing_hits, not here: a
+    "best" genome would be a draw among near-identical genomes, settled by
+    nothing but accession order.
+    """
+    mapping_of = mappings(groups, genomes)
+    genomes_of: dict[tuple, list[str]] = defaultdict(list)
+    for accession, mapping in sorted(mapping_of.items()):
+        genomes_of[mapping].append(accession)
+    ordered = sorted(genomes_of, key=_in_order(groups))
+    leg_of = {(h["sample"], h["group_id"], h["accession"]): h for h in hits}
+    clusters_in: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for cluster in clusters:
+        clusters_in[(cluster["sample"], cluster["references"])].append(cluster)
+    planned: dict[str, set[str]] = defaultdict(set)
     for entry in plan:
-        sample, group_id = entry["sample"], entry["group_id"]
-        group = groups[group_id]
-        mine = by_pair.get((sample, group_id), [])
-        stats = presence[sample].get(group.reference, {})
-        compared = [h for h in mine if (h["total_positions"] or 0) > 0]
-        # Distinct accessions, never rows (invariants: "Count distinct ...").
-        identical = _distinct([h for h in mine if h["identical"]], "accession")
-        called = [h for h in mine if h["counts"]]
-        called_accessions = _distinct(called, "accession")
-        if statuses[(sample, group_id)] == NO_COMPARABLE_POSITIONS:
-            status = PRESENT_UNTYPEABLE
-        elif called_accessions:
-            status = CALLED
-        elif any((h["total_positions"] or 0) >= settings.min_positions for h in mine):
-            status = NOT_CALLED
-        else:
-            status = LOW_EVIDENCE
-        best = compared[0] if compared else None
-        runner = compared[1] if len(compared) > 1 else None
-        rows.append(
-            {
-                "sample": sample,
-                "group_id": group_id,
-                "species": group.species,
-                "reference": group.reference,
-                "status": status,
-                "coverage": stats.get("coverage", ""),
-                "breadth": stats.get("breadth", ""),
-                "5x_cov_sites": stats.get("5x_cov_sites", ""),
-                "members": len(group.members),
-                "members_compared": len(compared),
-                "n_identical": len(identical),
-                "n_called": len(called_accessions),
-                "best_hit": best["accession"] if best else "",
-                "best_species_subsp": best["species_subsp"] if best else "",
-                "best_strain": best["strain_name"] if best else "",
-                "best_popani": best["genome_ani"] if best else "",
-                "best_positions": best["total_positions"] if best else "",
-                "runner_up_hit": runner["accession"] if runner else "",
-                "runner_up_popani": runner["genome_ani"] if runner else "",
-                # How far apart the top two are: a call between near-twins
-                # is a different answer from a clear one.
-                "margin": (
-                    best["genome_ani"] - runner["genome_ani"]
-                    if best and runner and runner["genome_ani"] is not None
-                    else ""
-                ),
-                "called_hits": ";".join(called_accessions),
-                "called_strains": ";".join(_distinct(called, "strain_name")),
-                "identical_not_counted": ";".join(
-                    _distinct(
-                        [h for h in mine if h["identical"] and not h["counts"]],
-                        "accession",
-                    )
-                ),
-            }
-        )
+        planned[entry["sample"]].add(entry["group_id"])
+    rows = []
+    for sample in _distinct(plan, "sample"):
+        for mapping in ordered:
+            if not set(mapping) <= planned[sample]:
+                continue
+            found = []
+            for accession in genomes_of[mapping]:
+                legs = [leg_of.get((sample, g, accession)) for g in mapping]
+                positions = [
+                    (leg["total_positions"] or 0) if leg else 0 for leg in legs
+                ]
+                found.append(
+                    {
+                        "weak_positions": min(positions),
+                        "called": all(
+                            leg is not None and leg["counts"] for leg in legs
+                        ),
+                    }
+                )
+            compared = [g for g in found if g["weak_positions"] > 0]
+            called = [g for g in found if g["called"]]
+            if not compared:
+                status = UNTYPEABLE
+            elif called:
+                status = CALLED
+            elif any(g["weak_positions"] >= settings.min_positions for g in found):
+                status = NOT_CALLED
+            else:
+                status = LOW_EVIDENCE
+            references = [groups[g].reference for g in mapping]
+            stats = [presence[sample].get(r, {}) for r in references]
+            theirs = clusters_in.get((sample, BETWEEN_REFERENCES.join(references)), [])
+            rows.append(
+                {
+                    "sample": sample,
+                    "species": " + ".join(groups[g].species for g in mapping),
+                    "mapped_to": mapped_to(mapping),
+                    "group_ids": BETWEEN_REFERENCES.join(mapping),
+                    "references": BETWEEN_REFERENCES.join(references),
+                    "status": status,
+                    **{
+                        column: _per_reference([s.get(column, "") for s in stats])
+                        for column in ("coverage", "breadth", "5x_cov_sites")
+                    },
+                    "genomes": len(found),
+                    "genomes_compared": len(compared),
+                    "n_called": len(called),
+                    "n_clusters": len(theirs),
+                    "cluster_ids": BETWEEN_CLUSTERS.join(
+                        c["cluster_id"] for c in theirs
+                    ),
+                    "called_hits": BETWEEN_CLUSTERS.join(c["members"] for c in theirs),
+                    "called_strains": BETWEEN_CLUSTERS.join(
+                        c["member_strains"] for c in theirs
+                    ),
+                }
+            )
     return rows
 
 
@@ -430,11 +500,10 @@ def summary_of(
 # missing pair is a broken database, and an error, never a gap in a cluster.
 #
 # Clusters are the connected components of the links among one sample's called
-# genomes of one presence signature: single linkage, which gives one answer
-# where "every pair identical" can give several overlapping ones. Its price is
-# chaining (A-B and B-C linked, A-C not), so each cluster says whether all its
-# pairs are identical. Other linkages are an open question
-# (.claude/open-questions.md).
+# genomes of one mapping: single linkage, which gives one answer where "every
+# pair identical" can give several overlapping ones. Its price is chaining (A-B
+# and B-C linked, A-C not), so each cluster's cluster_type says whether it
+# chained. Other linkages are an open question (.claude/open-questions.md).
 
 
 @dataclass(frozen=True)
@@ -515,10 +584,14 @@ def clusters_of(
 ) -> tuple[list[dict], dict[tuple[str, str], str]]:
     """Each sample's clusters of called genomes, and each called genome's cluster.
 
-    cluster_id is the cluster's smallest accession: the same in every run and
-    wherever that cluster appears. cluster_rank orders a sample's clusters of
-    one signature by their best popANI, ties by cluster_id.
+    Clusters are made within one mapping (single or double), as hit_summary's
+    rows are. cluster_id is the cluster's smallest accession: the same in every
+    run and wherever that cluster appears. A sample's clusters of one mapping
+    are ordered by their best popANI, ties by cluster_id; a cluster's members by
+    their popANI to the sample, ties by accession. Both orders are total, so
+    the same inputs always give the same cells.
     """
+    mapping_of = mappings(groups, genomes)
     groups_of: dict[str, set[str]] = defaultdict(set)
     for group in groups.values():
         for accession in group.members:
@@ -536,11 +609,17 @@ def clusters_of(
             called[hit["sample"]].add(hit["accession"])
     rows: list[dict] = []
     cluster_of: dict[tuple[str, str], str] = {}
+
+    def closeness(sample: str, accession: str) -> float:
+        value = sample_popani.get((sample, accession))
+        return value if value is not None else -1.0
+
     for sample in sorted(called):
-        by_signature: dict[tuple[str, ...], list[str]] = defaultdict(list)
+        by_mapping: dict[tuple, list[str]] = defaultdict(list)
         for accession in sorted(called[sample]):
-            by_signature[genomes[accession].present_references].append(accession)
-        for signature, nodes in sorted(by_signature.items()):
+            by_mapping[mapping_of[accession]].append(accession)
+        for mapping in sorted(by_mapping, key=_in_order(groups)):
+            nodes = by_mapping[mapping]
             index = {node: i for i, node in enumerate(nodes)}
             edges = [
                 (index[u], index[v])
@@ -569,46 +648,54 @@ def clusters_of(
                         and link(u, v, groups_of, pairs, settings).linked
                     }
                 )
-                best = max(
-                    (sample_popani[(sample, m)] or -1.0 for m in members), default=-1.0
-                )
+                shown = sorted(members, key=lambda m: (-closeness(sample, m), m))
+                if len(members) == 1:
+                    kind = "singleton"
+                elif below:  # single linkage joined A and C through B alone
+                    kind = "chained"
+                else:
+                    kind = "identical"
                 found.append(
-                    {
-                        "sample": sample,
-                        "signature": ";".join(signature),
-                        "species": " + ".join(
-                            groups[g].species for g in sorted(groups_of[members[0]])
-                        ),
-                        "cluster_id": members[0],
-                        "n_members": len(members),
-                        "members": ";".join(members),
-                        "member_strains": ";".join(
-                            genomes[m].strain_name for m in members
-                        ),
-                        "best_popani": best,
-                        # Single linkage may join A and C through B alone.
-                        "all_pairs_identical": not below,
-                        "lowest_pairwise_popani": (
-                            _fmt(lowest[2].popani) if lowest else "NA"
-                        ),
-                        "n_pairs_not_identical": len(below),
-                        "pair_lowest_popani": (
-                            f"{lowest[0]};{lowest[1]}" if below else ""
-                        ),
-                        "n_linked_not_called": len(twins),
-                        "linked_not_called": ";".join(
-                            f"{v} {genomes[v].strain_name} "
-                            f"({_fmt(sample_popani.get((sample, v)))})"
-                            for v in twins
-                        ),
-                    }
+                    (
+                        {
+                            "sample": sample,
+                            "cluster_id": members[0],
+                            "species": " + ".join(groups[g].species for g in mapping),
+                            "mapped_to": mapped_to(mapping),
+                            "references": BETWEEN_REFERENCES.join(
+                                groups[g].reference for g in mapping
+                            ),
+                            "cluster_type": kind,
+                            "n_members": len(members),
+                            "members": WITHIN_CLUSTER.join(shown),
+                            "member_strains": WITHIN_CLUSTER.join(
+                                genomes[m].strain_name for m in shown
+                            ),
+                            "best_popani": closeness(sample, shown[0]),
+                            "lowest_pairwise_popani": (
+                                _fmt(lowest[2].popani) if lowest else "NA"
+                            ),
+                            "n_pairs_not_identical": len(below),
+                            "pair_lowest_popani": (
+                                f"{lowest[0]}{WITHIN_CLUSTER}{lowest[1]}"
+                                if below
+                                else ""
+                            ),
+                            "n_linked_not_called": len(twins),
+                            "linked_not_called": WITHIN_CLUSTER.join(
+                                f"{v} {genomes[v].strain_name} "
+                                f"({_fmt(sample_popani.get((sample, v)))})"
+                                for v in twins
+                            ),
+                        },
+                        members,
+                    )
                 )
-            found.sort(key=lambda r: (-r["best_popani"], r["cluster_id"]))
-            for rank, row in enumerate(found, start=1):
-                row["cluster_rank"] = rank
-                for member in row["members"].split(";"):
+            found.sort(key=lambda t: (-t[0]["best_popani"], t[0]["cluster_id"]))
+            for row, members in found:
+                for member in members:
                     cluster_of[(sample, member)] = row["cluster_id"]
-            rows.extend(found)
+                rows.append(row)
     return rows, cluster_of
 
 
@@ -691,29 +778,36 @@ def matrix_of(
 def sample_summary_of(
     samples: list[str],
     statuses: dict[str, dict[str, str]],
-    presence: dict[str, dict[str, dict[str, str]]],
     summary: list[dict],
+    clusters: list[dict],
 ) -> list[dict]:
-    """One row per sample: how it was profiled, and how its groups ended."""
+    """One row per sample: how it was profiled, how its rows of hit_summary
+    ended, and how many strains (clusters) were called, by species."""
     rows = []
     for sample in samples:
         mine = [row for row in summary if row["sample"] == sample]
-        counts = {
-            status: sum(row["status"] == status for row in mine) for status in STATUSES
-        }
+        theirs = [row for row in clusters if row["sample"] == sample]
         rows.append(
             {
                 "sample": sample,
                 "profile_outcome": statuses[sample]["outcome"],
                 "mapped_reads": statuses[sample]["mapped_reads"],
-                # Every reference detected, a group's or not (decoys included).
-                "references_present": ";".join(sorted(presence[sample])),
-                "groups": len(mine),
-                **counts,
-                "called_strains": ";".join(
-                    f"{row['species']}: {row['called_strains']}"
+                "species_detected": len(mine),
+                **{
+                    f"species_{status}": sum(row["status"] == status for row in mine)
+                    for status in STATUSES
+                },
+                "strain_clusters": len(theirs),
+                "strain_clusters_single_mapped": sum(
+                    row["mapped_to"] == "single" for row in theirs
+                ),
+                "strain_clusters_double_mapped": sum(
+                    row["mapped_to"] == "double" for row in theirs
+                ),
+                "strain_clusters_by_species": BETWEEN_REFERENCES.join(
+                    f"{row['species']}: {row['n_clusters']}"
                     for row in mine
-                    if row["status"] == CALLED
+                    if row["n_clusters"]
                 ),
             }
         )
@@ -809,7 +903,6 @@ def write_report(
     profiled = {s: read_status(profile_dir / s) for s in samples}
     genomes = read_genome_meta(meta_path)
     hits = hits_of(plan, comparisons, by_id, genomes, settings)
-    summary = summary_of(plan, hits, statuses, presence, by_id, settings)
     # Each group's member pairs, read once (not per sample): every distance the
     # clusters need is already in the database.
     within = {}
@@ -823,9 +916,10 @@ def write_report(
     for hit in hits:
         hit["cluster_id"] = cluster_of.get((hit["sample"], hit["accession"]), "")
     matrix = matrix_of(hits, by_id, pairs, settings)
-    per_sample = sample_summary_of(samples, profiled, presence, summary)
+    summary = summary_of(plan, hits, presence, by_id, genomes, clusters, settings)
+    per_sample = sample_summary_of(samples, profiled, summary, clusters)
     write_hits(hits, folder / "typing_hits.parquet")
-    write_tsv(summary, SUMMARY_COLUMNS, folder / "typing_summary.tsv")
+    write_tsv(summary, SUMMARY_COLUMNS, folder / "hit_summary.tsv")
     write_tsv(clusters, CLUSTER_COLUMNS, folder / "hit_clusters.tsv")
     write_tsv(matrix, MATRIX_COLUMNS, folder / "identical_hit_matrix.tsv")
     write_tsv(per_sample, SAMPLE_SUMMARY_COLUMNS, folder / "sample_summary.tsv")
