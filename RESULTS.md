@@ -13,7 +13,7 @@ shares a column with the one before it, so you can always look something up:
 | 2 | [`hit_summary.tsv`](#2-hit_summarytsv) | sample × species | `sample` |
 | 3 | [`hit_clusters.tsv`](#3-hit_clusterstsv) | sample × strain cluster | `sample`, `cluster_id` |
 | 4 | [`typing_hits.parquet`](#4-typing_hitsparquet) | sample × database genome × reference | `sample`, `cluster_id` or `accession` |
-| 5 | [`identical_hit_matrix.tsv`](#5-identical_hit_matrixtsv) | pair of genomes, per sample | `sample`, `accession` |
+| 5 | [`identical_hit_matrix.parquet`](#5-identical_hit_matrixparquet) | pair of genomes, per sample | `sample`, `accession` |
 | | [`provenance.tsv`](#provenancetsv) | setting | what produced this report |
 
 ---
@@ -171,7 +171,7 @@ One row per sample × strain cluster. Only called genomes are in clusters.
 positions, and why a genome was or was not counted), filter
 `typing_hits.parquet` on the same `sample` and `cluster_id`. To see the
 genome-against-genome distances that joined the cluster, filter
-`identical_hit_matrix.tsv` on the same `sample` and the members' accessions.
+`identical_hit_matrix.parquet` on the same `sample` and the members' accessions.
 
 ## 4. `typing_hits.parquet`
 
@@ -198,12 +198,14 @@ analyse. Open it with `pandas.read_parquet` (Python) or `arrow::read_parquet`
 | `not_counted_because` | why an identical genome was not called, e.g. `not identical in GCA_004154635_1` (identical on one reference only) or `sample not in …` (the other reference was not detected) |
 | `cluster_id` | its strain cluster in step 3, if called |
 
-## 5. `identical_hit_matrix.tsv`
+## 5. `identical_hit_matrix.parquet`
 
 The evidence behind the clusters, per sample × species group with two or more
 genomes to show: the called genomes, plus the database genomes linked to them
-but not called in this sample (the `linked_not_called` of step 3). Two kinds
-of row:
+but not called in this sample (the `linked_not_called` of step 3). It lists
+every pair of those genomes, so it grows fast (about 4,300 rows for one sample
+carrying a *B. animalis* subsp. *lactis* strain): it is a parquet file, opened
+like `typing_hits.parquet`. Two kinds of row:
 
 - **`a_kind` = sample**: the sample against each genome (popANI from the sample's reads).
 - **`a_kind` = member**: two database genomes against each other (popANI the
@@ -216,9 +218,9 @@ The two kinds are measured differently: compare rows within a kind, not across.
 |---|---|
 | `sample`, `group_id` | which sample and species group |
 | `a`, `b`, `a_kind`, `b_kind` | the two genomes of the pair (or the sample and a genome) |
-| `a_called`, `b_called` | whether each was called in this sample |
+| `a_called`, `b_called` | whether each was called in this sample (`a_called` is empty on sample rows) |
 | `genome_ani`, `total_positions` | popANI and positions for the pair |
-| `edge` | the pair is identical (member rows only) |
+| `edge` | the pair is identical (member rows only; empty on sample rows) |
 
 ## `provenance.tsv`
 

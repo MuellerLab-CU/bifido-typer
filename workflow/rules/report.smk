@@ -35,14 +35,18 @@ rule report:
         summary="results/report/popani{popani}/minpos{minpos}/hit_summary.tsv",
         hits="results/report/popani{popani}/minpos{minpos}/typing_hits.parquet",
         clusters="results/report/popani{popani}/minpos{minpos}/hit_clusters.tsv",
-        matrix="results/report/popani{popani}/minpos{minpos}/identical_hit_matrix.tsv",
+        matrix="results/report/popani{popani}/minpos{minpos}/identical_hit_matrix.parquet",
         samples="results/report/popani{popani}/minpos{minpos}/sample_summary.tsv",
         provenance="results/report/popani{popani}/minpos{minpos}/provenance.tsv",
     wildcard_constraints:
         popani=r"[0-9]+(\.[0-9]+)?",
         minpos=r"[0-9]+",
-    # Reads tables and writes tables: seconds, not worth a cluster job.
-    localrule: True
+    # A job of its own, not a local rule: it holds every table in memory, and
+    # with thousands of samples the matrix alone runs to millions of rows, too
+    # much for the node Snakemake was started on. Memory and time are set in
+    # the profile; this records what it used.
+    benchmark:
+        "results/benchmarks/report/popani{popani}_minpos{minpos}.tsv"
     run:
         settings = thresholds(wildcards.popani, wildcards.minpos)
         folder = Path(output.summary).parent
