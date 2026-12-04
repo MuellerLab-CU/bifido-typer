@@ -20,6 +20,9 @@ keep_bams: false
 # Keep each sample's zipstrain profile (results/profile/) once it has been
 # compared. false deletes them, which saves space (tens of MB a sample);
 # comparing again then means profiling again, and mapping too without the BAMs.
+# So does a report at other thresholds, or adding samples: the report reads
+# every sample's profile folder, and a species' comparison is redone with the
+# profiles of all its samples.
 keep_profiles: true
 
 # Where each comparison works on its private copy of a species store (up to
